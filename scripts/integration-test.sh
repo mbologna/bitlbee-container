@@ -134,7 +134,7 @@ docker exec bitlbee-test matrix-register ci ci-pass \
 # SASL login as @ci:localhost on the built-in homeserver, then wait for each
 # bridge chat created by matrix-register to be listed with its bridge bot in
 # it: this exercises stunnel -> matrix2051 -> tuwunel -> each bridge.
-BRIDGES="facebook telegram" python3 - <<'PYEOF2'
+BRIDGES="facebook instagram signal slack telegram" python3 - <<'PYEOF2'
 import base64, os, ssl, socket, time, sys
 
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
