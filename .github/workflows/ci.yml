@@ -46,7 +46,8 @@ jobs:
       # owns are skipped: libpurple's own tcl.so links Tcl/Tk, which BitlBee
       # never loads.
       smoke_cmd: >-
-        set -e; tuwunel --version; mautrix-meta --version;
+        set -e; tuwunel --version;
+        for b in /usr/local/bin/mautrix-*; do "$b" --version; done;
         bitlbee -V | grep "^BitlBee ";
         for f in /usr/local/sbin/bitlbee /usr/local/lib/bitlbee/*.so
         /usr/lib/*/purple-2/*.so; do dpkg -S "$f" >/dev/null 2>&1 ||

@@ -26,12 +26,16 @@ ARG S6_OVERLAY_VERSION=3.2.3.0
 # migrates a conduwuit database in place on first start (one-way).
 # renovate: datasource=github-releases depName=matrix-construct/tuwunel
 ARG TUWUNEL_VERSION=1.9.4
-# Check https://github.com/mautrix/meta/releases for the latest version
+# Facebook Messenger and Instagram bridges (one release, two binaries)
 # renovate: datasource=github-releases depName=mautrix/meta
 ARG MAUTRIX_META_VERSION=0.2611.0
 # Telegram bridge (needs the user's own API keys, see README.md)
 # renovate: datasource=github-releases depName=mautrix/telegram
 ARG MAUTRIX_TELEGRAM_VERSION=0.2611.0
+# renovate: datasource=github-releases depName=mautrix/signal
+ARG MAUTRIX_SIGNAL_VERSION=0.2611.0
+# renovate: datasource=github-releases depName=mautrix/slack
+ARG MAUTRIX_SLACK_VERSION=0.2611.0
 # matrix2051 (Matrix client exposed as an IRC server) has no release tags;
 # built from main, pinned as above
 # renovate: datasource=git-refs depName=progval/matrix2051 packageName=https://github.com/progval/matrix2051 currentValue=main
@@ -274,10 +278,17 @@ RUN case "${TARGETARCH}" in \
     chmod 755 /out/usr/local/bin/tuwunel
 
 ARG MAUTRIX_META_VERSION
-RUN fetch-mautrix meta "${MAUTRIX_META_VERSION}" mautrix-meta "${TARGETARCH}"
+RUN fetch-mautrix meta "${MAUTRIX_META_VERSION}" mautrix-meta "${TARGETARCH}" && \
+    fetch-mautrix meta "${MAUTRIX_META_VERSION}" mautrix-instagram "${TARGETARCH}"
 
 ARG MAUTRIX_TELEGRAM_VERSION
 RUN fetch-mautrix telegram "${MAUTRIX_TELEGRAM_VERSION}" mautrix-telegram "${TARGETARCH}"
+
+ARG MAUTRIX_SIGNAL_VERSION
+RUN fetch-mautrix signal "${MAUTRIX_SIGNAL_VERSION}" mautrix-signal "${TARGETARCH}"
+
+ARG MAUTRIX_SLACK_VERSION
+RUN fetch-mautrix slack "${MAUTRIX_SLACK_VERSION}" mautrix-slack "${TARGETARCH}"
 
 ############################
 # s6 stage: s6-overlay (noarch + arch-specific)
@@ -413,6 +424,8 @@ ARG S6_OVERLAY_VERSION
 ARG TUWUNEL_VERSION
 ARG MAUTRIX_META_VERSION
 ARG MAUTRIX_TELEGRAM_VERSION
+ARG MAUTRIX_SIGNAL_VERSION
+ARG MAUTRIX_SLACK_VERSION
 ARG MATRIX2051_VERSION
 ARG PURPLE_DISCORD_VERSION
 ARG PURPLE_TEAMS_VERSION
@@ -428,6 +441,8 @@ LABEL org.opencontainers.image.title="BitlBee container" \
       io.github.mbologna.bitlbee-container.tuwunel.version="${TUWUNEL_VERSION}" \
       io.github.mbologna.bitlbee-container.mautrix-meta.version="${MAUTRIX_META_VERSION}" \
       io.github.mbologna.bitlbee-container.mautrix-telegram.version="${MAUTRIX_TELEGRAM_VERSION}" \
+      io.github.mbologna.bitlbee-container.mautrix-signal.version="${MAUTRIX_SIGNAL_VERSION}" \
+      io.github.mbologna.bitlbee-container.mautrix-slack.version="${MAUTRIX_SLACK_VERSION}" \
       io.github.mbologna.bitlbee-container.matrix2051.version="${MATRIX2051_VERSION}" \
       io.github.mbologna.bitlbee-container.purple-discord.version="${PURPLE_DISCORD_VERSION}" \
       io.github.mbologna.bitlbee-container.purple-teams.version="${PURPLE_TEAMS_VERSION}" \

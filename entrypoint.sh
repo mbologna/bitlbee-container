@@ -187,6 +187,11 @@ if grep -q "regex: '@facebook_.+:localhost'" "${BITLBEE_DATA}/mautrix-meta/regis
         "${BITLBEE_DATA}/mautrix-meta/registration.yaml"
 fi
 
+# Instagram DMs, Signal and Slack
+setup_bridge instagram instagram 29330 mautrix-instagram
+setup_bridge signal signal 29328 mautrix-signal
+setup_bridge slack slack 29335 mautrix-slack
+
 # Telegram. It needs an app's API keys (https://my.telegram.org/apps) and is
 # off without them: no registration link, and its service doesn't start. Keys
 # changed later are written into the existing config.

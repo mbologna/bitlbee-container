@@ -1,0 +1,2 @@
+#!/bin/sh
+exec run-bridge mautrix-instagram instagram

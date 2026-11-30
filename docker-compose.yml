@@ -49,7 +49,9 @@ services:
     deploy:
       resources:
         limits:
-          memory: 512m
+          # tuwunel, five bridges, matrix2051 and BitlBee: about 210 MiB
+          # idle, and the bridges grow with linked accounts
+          memory: 1g
           cpus: "1.0"
         reservations:
           memory: 128m

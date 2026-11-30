@@ -32,10 +32,13 @@ A Docker container for [BitlBee](https://www.bitlbee.org/) with extensive protoc
 
 **Via Plugins:**
 - Discord ([purple-discord](https://github.com/EionRobb/purple-discord))
-- Facebook Messenger & Instagram DMs ([mautrix-meta](https://github.com/mautrix/meta) via built-in Matrix homeserver, reached on port 6698)
+- Facebook Messenger ([mautrix-meta](https://github.com/mautrix/meta) via built-in Matrix homeserver, reached on port 6698)
 - Google Chat ([purple-googlechat](https://github.com/EionRobb/purple-googlechat))
+- Instagram DMs ([mautrix-meta](https://github.com/mautrix/meta)'s Instagram bridge, port 6698)
 - Mastodon ([bitlbee-mastodon](https://github.com/kensanata/bitlbee-mastodon))
 - Microsoft Teams ([purple-teams](https://github.com/EionRobb/purple-teams))
+- Signal ([mautrix-signal](https://github.com/mautrix/signal), port 6698)
+- Slack ([mautrix-slack](https://github.com/mautrix/slack), port 6698)
 - Telegram ([mautrix-telegram](https://github.com/mautrix/telegram) via built-in Matrix homeserver, reached on port 6698; needs your own API keys, see [Telegram](#example-telegram))
 - WhatsApp ([purple-whatsmeow](https://github.com/hoehermann/purple-gowhatsapp))
 
@@ -345,6 +348,16 @@ Telegram is bridged by [mautrix-telegram](https://github.com/mautrix/telegram) o
    Without both, the bridge stays off and the log says so.
 3. Create your Matrix account and connect to port 6698 as in steps 1 and 2 of the Facebook example. An account created before the keys were set gets its Telegram chat from `matrix-register` run again with a new user, or by inviting `@telegrambot:localhost` to a direct chat.
 4. In `#telegram-me:localhost`, say `login phone` and follow the bot: it asks for your phone number, the code Telegram sends, and your 2FA password if you have one.
+
+### Example: Instagram, Signal and Slack
+
+Each has its own bridge on the built-in homeserver, and `matrix-register` opens a chat with each bot: `#instagram-me:localhost`, `#signal-me:localhost` and `#slack-me:localhost`. Connect to port 6698 as in the Facebook example, then in the chat:
+
+- **Instagram**: `login instagram` logs in with the cookies of an instagram.com session, as for Facebook. `login android` takes your username and password instead.
+- **Signal**: `login`. The bridge links as a secondary device. It sends a QR code, which reaches IRC as its text, a `sgnl://linkdevice?…` link. Turn that into a QR code on your computer, for example with `qrencode -t ansiutf8 'sgnl://linkdevice?…'`, then scan it in Signal under **Settings → Linked devices**.
+- **Slack**: `login email` signs in with your Slack email address and the code Slack sends. `login token` takes a token (and the `d` cookie, for a token from a browser session).
+
+See the [mautrix documentation](https://docs.mau.fi/bridges/go/) for each bridge's login options.
 
 `matrix-register` reads the registration token from the container. The token is also printed in the logs on first start, or can be fixed with `MATRIX_REGISTRATION_TOKEN` in `.env`.
 

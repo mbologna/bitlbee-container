@@ -55,7 +55,8 @@ spec:
 
           resources:
             limits:
-              # Container runs 5 processes: tuwunel + mautrix-meta + matrix2051 + bitlbee + stunnel
+              # tuwunel, the mautrix bridges, matrix2051, bitlbee and stunnel: about
+              # 210 MiB idle, growing with linked accounts
               memory: 1Gi
               cpu: 1500m
             requests:
