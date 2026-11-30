@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-IMAGE="${IMAGE_REF:-${DOCKER_USERNAME}/bitlbee:latest}"
+IMAGE="${IMAGE_REF:-mbologna/bitlbee:latest}"
 
-docker pull "$IMAGE"
+# CI passes the image it just built, already loaded: pull only when missing
+docker image inspect "$IMAGE" >/dev/null 2>&1 || docker pull "$IMAGE"
 
 # Polls a container's Docker healthcheck until "healthy", up to 45*2=90s.
 # Exits (with logs) if the container stops or never turns healthy.
