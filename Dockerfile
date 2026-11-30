@@ -4,8 +4,8 @@
 # Component versions
 ############################
 # Global so the runtime stage can label the image with them. Each stage that
-# uses one redeclares it (bare ARG), so tdlib-builder's cache still only
-# depends on TDLIB_PURPLE_VERSION.
+# uses one redeclares it (bare ARG), so each stage's cache only
+# depends on its own versions.
 #
 # The image's own version (git tag vX.Y.Z) is independent of all of these:
 # see "Versioning" in README.md.
@@ -55,13 +55,18 @@ ARG PURPLE_WHATSMEOW_VERSION=v1.27.0
 ARG WHATSMEOW_VERSION=v0.0.0-20260909164725-b25a56d63729
 
 ############################
-# tdlib-builder stage (isolated so TDLib cache is not busted by unrelated version bumps)
+# build-base stage
 ############################
-FROM --platform=$BUILDPLATFORM buildpack-deps:stable-scm@sha256:23479f0336f9f8dca3bc45bb0d5ad61c47993892cc31248455e08f43117fb682 AS tdlib-builder
-
-ARG TDLIB_PURPLE_VERSION
-ARG TARGETARCH
-ARG BUILDPLATFORM
+# Toolchain and -dev packages for every compiled component. No version ARG
+# is in scope here, so a component bump never re-runs this layer. Each
+# component below builds in its own stage, which declares only its own
+# version ARGs (an ARG change invalidates every RUN after it in a stage), and
+# installs into /out. A Renovate bump then rebuilds one stage, and
+# independent stages build in parallel.
+#
+# Every stage builds for the platform it runs on: CI builds each arch on a
+# native runner; a local build for another arch runs under QEMU.
+FROM buildpack-deps:stable-scm@sha256:23479f0336f9f8dca3bc45bb0d5ad61c47993892cc31248455e08f43117fb682 AS build-base
 
 ENV DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -71,62 +76,56 @@ WORKDIR /build
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
-      build-essential cmake git gperf gettext make pkg-config \
-      libglib2.0-dev libpurple-dev libssl-dev zlib1g-dev ca-certificates \
-      gcc-aarch64-linux-gnu g++-aarch64-linux-gnu
+    # Build tools
+    autoconf automake build-essential cmake gcc git gperf libtool libtool-bin make pkg-config \
+    # Protocol libraries
+    libglib2.0-dev libotr5-dev libpurple-dev \
+    libgnutls28-dev libjson-glib-dev libnss3-dev libssl-dev libgcrypt20-dev libgcrypt-dev zlib1g-dev \
+    # Media libraries
+    libpng-dev libwebp-dev libgdk-pixbuf-xlib-2.0-dev libopusfile-dev \
+    librsvg2-bin imagemagick \
+    # Additional dependencies
+    libolm-dev libprotobuf-c-dev protobuf-c-compiler libqrencode-dev \
+    libmarkdown2-dev libsqlite3-dev \
+    # Utilities (jq reads the release digest the tuwunel download is checked against)
+    curl ca-certificates golang gettext zstd jq
 
-# Fetch the pinned commit by SHA (git clone --branch takes no SHA)
-RUN git init -q tdlib-purple && \
-    git -C tdlib-purple fetch -q --depth=1 \
-      https://github.com/BenWiederhake/tdlib-purple.git "${TDLIB_PURPLE_VERSION}" && \
-    git -C tdlib-purple -c advice.detachedHead=false checkout -q FETCH_HEAD && \
+# fetch-commit DIR URL SHA checks out one pinned commit (git clone --branch
+# takes no SHA). A pinned SHA that vanished (upstream force-push) fails here.
+COPY --chmod=755 <<'EOF' /usr/local/bin/fetch-commit
+#!/bin/sh
+set -e
+git init -q "$1"
+git -C "$1" fetch -q --depth=1 "$2" "$3"
+git -C "$1" -c advice.detachedHead=false checkout -q FETCH_HEAD
+EOF
+
+############################
+# tdlib stage: TDLib and the telegram-purple plugin built against it
+############################
+FROM build-base AS tdlib
+
+ARG TDLIB_PURPLE_VERSION
+RUN fetch-commit tdlib-purple https://github.com/BenWiederhake/tdlib-purple.git "${TDLIB_PURPLE_VERSION}" && \
     git -C tdlib-purple submodule update -q --init --recursive --depth=1
 
-# Phase 1 — build TDLib code generators on the HOST arch (only needed for cross-compilation).
-# prepare_cross_compiling requires DCMAKE_CROSSCOMPILING=True so cmake generates the target;
-# without a toolchain file cmake still uses the host compiler, which is what we want here.
 WORKDIR /build/tdlib-purple/td
-COPY cmake/arm64.toolchain.cmake /arm64.toolchain.cmake
-RUN if [ "${TARGETARCH}" = "arm64" ] && [ "${BUILDPLATFORM}" = "linux/amd64" ]; then \
-      mkdir build-host && \
-      cmake -S . -B build-host -DCMAKE_BUILD_TYPE=Release -DCMAKE_CROSSCOMPILING=True && \
-      make -C build-host prepare_cross_compiling -j"$(nproc)"; \
-    fi
-
-# Phase 2 — build TDLib for TARGET arch (native or cross)
-RUN if [ "${TARGETARCH}" = "arm64" ] && [ "${BUILDPLATFORM}" = "linux/amd64" ]; then \
-      cmake -S . -B build -DCMAKE_BUILD_TYPE=Release \
-        -DCMAKE_CROSSCOMPILING=True \
-        -DCMAKE_TOOLCHAIN_FILE=/arm64.toolchain.cmake \
-        -DTdNativeGeneratorsDir="$(pwd)/build-host"; \
-    else \
-      cmake -S . -B build -DCMAKE_BUILD_TYPE=Release; \
-    fi && \
+RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && \
     make -C build -j"$(nproc)" && \
     make -C build install DESTDIR="$(pwd)/build/destdir"
 
-# Phase 3 — build telegram-purple plugin against the TDLib we just built
+# The plugin links TDLib statically: only the plugin goes to /out
 WORKDIR /build/tdlib-purple
-RUN if [ "${TARGETARCH}" = "arm64" ] && [ "${BUILDPLATFORM}" = "linux/amd64" ]; then \
-      cmake -S . -B plugin-build \
-        -DTd_DIR="$(pwd)/td/build/destdir/usr/local/lib/cmake/Td/" \
-        -DNoVoip=True -DNoWebp=True \
-        -DCMAKE_CROSSCOMPILING=True \
-        -DCMAKE_TOOLCHAIN_FILE=/arm64.toolchain.cmake; \
-    else \
-      cmake -S . -B plugin-build \
-        -DTd_DIR="$(pwd)/td/build/destdir/usr/local/lib/cmake/Td/" \
-        -DNoVoip=True -DNoWebp=True; \
-    fi && \
+RUN cmake -S . -B plugin-build \
+      -DTd_DIR="$(pwd)/td/build/destdir/usr/local/lib/cmake/Td/" \
+      -DNoVoip=True -DNoWebp=True && \
     make -C plugin-build -j"$(nproc)" && \
-    make -C plugin-build install
+    make -C plugin-build install DESTDIR=/out
 
 ############################
 # matrix2051-builder stage
 ############################
-# Built for the TARGET platform (no --platform=$BUILDPLATFORM): the release
-# bundles ERTS and OTP's crypto NIF, which are arch-specific. CI builds each
-# arch on a native runner; a local cross build runs this stage under QEMU.
+# The release bundles ERTS and OTP's crypto NIF, which are arch-specific.
 FROM buildpack-deps:stable-scm@sha256:23479f0336f9f8dca3bc45bb0d5ad61c47993892cc31248455e08f43117fb682 AS matrix2051-builder
 
 ARG MATRIX2051_VERSION
@@ -165,74 +164,18 @@ RUN grep -q '^      :inet6,$' lib/irc_server.ex && \
     mix release --path /opt/matrix2051
 
 ############################
-# Builder stage
+# bitlbee stage
 ############################
-FROM --platform=$BUILDPLATFORM buildpack-deps:stable-scm@sha256:23479f0336f9f8dca3bc45bb0d5ad61c47993892cc31248455e08f43117fb682 AS builder
+FROM build-base AS bitlbee
 
 ARG BITLBEE_VERSION
 ARG BITLBEE_SHA256
-ARG S6_OVERLAY_VERSION
-ARG TUWUNEL_VERSION
-ARG MAUTRIX_META_VERSION
-ARG PURPLE_DISCORD_VERSION
-ARG PURPLE_TEAMS_VERSION
-ARG PURPLE_GOOGLECHAT_VERSION
-ARG BITLBEE_MASTODON_VERSION
-ARG PURPLE_WHATSMEOW_VERSION
-ARG WHATSMEOW_VERSION
-
-ARG TARGETARCH
-ARG BUILDPLATFORM
-
-ENV DEBIAN_FRONTEND=noninteractive
-
-SHELL ["/bin/bash", "-o", "pipefail", "-c"]
-WORKDIR /build
-
-# Build dependencies - grouped by functionality for better caching
-# hadolint ignore=DL3008
-RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
-    --mount=type=cache,target=/var/lib/apt,sharing=locked \
-    apt-get update && apt-get install -y --no-install-recommends \
-    # Build tools
-    autoconf automake build-essential cmake gcc git gperf libtool libtool-bin make pkg-config \
-    # Protocol libraries
-    libglib2.0-dev libotr5-dev libpurple-dev \
-    libgnutls28-dev libjson-glib-dev libnss3-dev libssl-dev libgcrypt20-dev libgcrypt-dev \
-    # Media libraries
-    libpng-dev libwebp-dev libgdk-pixbuf-xlib-2.0-dev libopusfile-dev \
-    librsvg2-bin imagemagick \
-    # Additional dependencies
-    libolm-dev libprotobuf-c-dev protobuf-c-compiler libqrencode-dev \
-    libmarkdown2-dev libsqlite3-dev \
-    # Cross-compilation toolchain (used when building for arm64 on amd64 runners)
-    gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
-    # Utilities (jq reads the release digest the tuwunel download is checked against)
-    netcat-traditional curl ca-certificates golang gettext sudo zstd jq
-
-# Fetch all sources in parallel where possible. fetch_commit DIR URL SHA
-# checks out one pinned commit (git clone --branch takes no SHA).
-RUN --mount=type=cache,target=/root/.cache/go-build \
-    fetch_commit() { \
-      git init -q "$1" && \
-      git -C "$1" fetch -q --depth=1 "$2" "$3" && \
-      git -C "$1" -c advice.detachedHead=false checkout -q FETCH_HEAD; \
-    }; \
-    pids=; \
-    curl -fsSL -o bitlbee.tar.gz https://get.bitlbee.org/src/bitlbee-${BITLBEE_VERSION}.tar.gz & pids="$pids $!"; \
-    fetch_commit purple-discord https://github.com/EionRobb/purple-discord.git "${PURPLE_DISCORD_VERSION}" & pids="$pids $!"; \
-    fetch_commit purple-teams https://github.com/EionRobb/purple-teams.git "${PURPLE_TEAMS_VERSION}" & pids="$pids $!"; \
-    fetch_commit purple-googlechat https://github.com/EionRobb/purple-googlechat.git "${PURPLE_GOOGLECHAT_VERSION}" & pids="$pids $!"; \
-    git clone --depth=1 --single-branch --branch ${BITLBEE_MASTODON_VERSION} https://github.com/kensanata/bitlbee-mastodon.git & pids="$pids $!"; \
-    git clone --depth=1 --single-branch --recurse-submodules --shallow-submodules \
-      --branch ${PURPLE_WHATSMEOW_VERSION} https://github.com/hoehermann/purple-gowhatsapp.git purple-whatsmeow & pids="$pids $!"; \
-    # A bare wait returns 0 whatever the jobs did: check each, so a pinned SHA
-    # that vanished (upstream force-push) fails here, not later in make.
-    for p in $pids; do wait "$p" || exit 1; done
-
-# Build BitlBee
-RUN echo "${BITLBEE_SHA256}  bitlbee.tar.gz" | sha256sum -c - && \
+RUN curl -fsSL --retry 3 -o bitlbee.tar.gz "https://get.bitlbee.org/src/bitlbee-${BITLBEE_VERSION}.tar.gz" && \
+    echo "${BITLBEE_SHA256}  bitlbee.tar.gz" | sha256sum -c - && \
     tar xf bitlbee.tar.gz
+
+# Installed twice: into /usr/local, where the mastodon stage builds against
+# its headers, and into /out for the image.
 WORKDIR /build/bitlbee-${BITLBEE_VERSION}
 RUN LDFLAGS="-lgcrypt" ./configure \
       --jabber=1 \
@@ -242,20 +185,89 @@ RUN LDFLAGS="-lgcrypt" ./configure \
       --ssl=gnutls \
       --systemdsystemunitdir=no && \
     make -j"$(nproc)" && \
-    make install install-bin install-doc install-dev install-etc install-plugin-otr
+    make install install-bin install-doc install-dev install-etc install-plugin-otr && \
+    make install install-bin install-doc install-etc install-plugin-otr DESTDIR=/out
 
-# Download tuwunel (Matrix homeserver) and mautrix-meta (Facebook bridge).
+############################
+# mastodon stage
+############################
+FROM bitlbee AS mastodon
+
+ARG BITLBEE_MASTODON_VERSION
+WORKDIR /build
+RUN git clone -q --depth=1 --single-branch --branch "${BITLBEE_MASTODON_VERSION}" \
+      https://github.com/kensanata/bitlbee-mastodon.git
+
+# /out still holds BitlBee from the parent stage: start it empty
+WORKDIR /build/bitlbee-mastodon
+RUN rm -rf /out && \
+    ./autogen.sh && \
+    ./configure && \
+    make -j"$(nproc)" && \
+    make install DESTDIR=/out
+
+############################
+# EionRobb plugin stages
+############################
+FROM build-base AS purple-discord
+ARG PURPLE_DISCORD_VERSION
+RUN fetch-commit purple-discord https://github.com/EionRobb/purple-discord.git "${PURPLE_DISCORD_VERSION}" && \
+    make -C purple-discord -j"$(nproc)" && \
+    make -C purple-discord install DESTDIR=/out
+
+FROM build-base AS purple-teams
+ARG PURPLE_TEAMS_VERSION
+RUN fetch-commit purple-teams https://github.com/EionRobb/purple-teams.git "${PURPLE_TEAMS_VERSION}" && \
+    make -C purple-teams -j"$(nproc)" && \
+    make -C purple-teams install DESTDIR=/out
+
+FROM build-base AS purple-googlechat
+ARG PURPLE_GOOGLECHAT_VERSION
+RUN fetch-commit purple-googlechat https://github.com/EionRobb/purple-googlechat.git "${PURPLE_GOOGLECHAT_VERSION}" && \
+    make -C purple-googlechat -j"$(nproc)" && \
+    make -C purple-googlechat install DESTDIR=/out
+
+############################
+# whatsmeow stage
+############################
+FROM build-base AS whatsmeow
+
+ARG PURPLE_WHATSMEOW_VERSION
+ARG WHATSMEOW_VERSION
+RUN git clone -q --depth=1 --single-branch --recurse-submodules --shallow-submodules \
+      --branch "${PURPLE_WHATSMEOW_VERSION}" https://github.com/hoehermann/purple-gowhatsapp.git purple-whatsmeow
+
+# Pin whatsmeow (see WHATSMEOW_VERSION). Guarded so a changed go.mod.in fails the build.
+RUN grep -q '^\s*go.mau.fi/whatsmeow latest$' purple-whatsmeow/go.mod.in && \
+    sed -i "s|^\(\s*go.mau.fi/whatsmeow\) latest$|\1 ${WHATSMEOW_VERSION}|" purple-whatsmeow/go.mod.in && \
+    grep -q "go.mau.fi/whatsmeow ${WHATSMEOW_VERSION}" purple-whatsmeow/go.mod.in
+
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    --mount=type=cache,target=/root/go/pkg/mod \
+    cmake -S purple-whatsmeow -B whatsapp-build -DCMAKE_BUILD_TYPE=Release && \
+    cmake --build whatsapp-build && \
+    DESTDIR=/out cmake --install whatsapp-build --strip
+
+############################
+# downloads stage: prebuilt binaries
+############################
 # tuwunel ships zstd-compressed static binaries; x86_64-v1 runs on any x86_64 CPU.
 # Every download is checked before use. Renovate bumps these versions, and a
 # checksum pinned here would go stale with each bump, so each file is checked
 # against what its release publishes: mautrix-meta's sha256sums.txt, and for
 # tuwunel, which publishes no checksum file, the SHA-256 GitHub records for
 # the release asset (release API).
+FROM build-base AS downloads
+
+ARG TARGETARCH
 WORKDIR /build/dl
+RUN mkdir -p /out/usr/local/bin
+
+ARG TUWUNEL_VERSION
 RUN case "${TARGETARCH}" in \
-      amd64) TUWUNEL_ARCH="x86_64-v1" ; MM_ARCH="amd64" ;; \
-      arm64) TUWUNEL_ARCH="aarch64-v8" ; MM_ARCH="arm64"  ;; \
-      *) echo "Unsupported arch: ${TARGETARCH}"; exit 1   ;; \
+      amd64) TUWUNEL_ARCH="x86_64-v1" ;; \
+      arm64) TUWUNEL_ARCH="aarch64-v8" ;; \
+      *) echo "Unsupported arch: ${TARGETARCH}"; exit 1 ;; \
     esac && \
     tuwunel_asset="v${TUWUNEL_VERSION}-release-all-${TUWUNEL_ARCH}-linux-gnu-tuwunel.zst" && \
     curl -fsSL --retry 3 -o "${tuwunel_asset}" \
@@ -265,73 +277,61 @@ RUN case "${TARGETARCH}" in \
       | jq -er --arg name "${tuwunel_asset}" \
           '.assets[] | select(.name == $name) | .digest | select(startswith("sha256:")) | ltrimstr("sha256:")') && \
     echo "${tuwunel_sha256}  ${tuwunel_asset}" | sha256sum -c - && \
-    zstd -q -d "${tuwunel_asset}" -o /usr/local/bin/tuwunel && \
-    chmod +x /usr/local/bin/tuwunel && \
-    curl -fsSL --retry 3 -O \
-      "https://github.com/mautrix/meta/releases/download/v${MAUTRIX_META_VERSION}/mautrix-meta-${MM_ARCH}" && \
-    curl -fsSL --retry 3 -o mautrix-meta.sha256sums \
-      "https://github.com/mautrix/meta/releases/download/v${MAUTRIX_META_VERSION}/sha256sums.txt" && \
-    grep -E "  mautrix-meta-${MM_ARCH}\$" mautrix-meta.sha256sums | sha256sum -c - && \
-    install -m 0755 "mautrix-meta-${MM_ARCH}" /usr/local/bin/mautrix-meta && \
-    rm -rf /build/dl
+    zstd -q -d "${tuwunel_asset}" -o /out/usr/local/bin/tuwunel && \
+    chmod 755 /out/usr/local/bin/tuwunel
 
-WORKDIR /build/purple-discord
-RUN make -j"$(nproc)" && make install
-WORKDIR /build/purple-teams
-RUN make -j"$(nproc)" && make install
-WORKDIR /build/purple-googlechat
-RUN make -j"$(nproc)" && make install
+ARG MAUTRIX_META_VERSION
+RUN url="https://github.com/mautrix/meta/releases/download/v${MAUTRIX_META_VERSION}" && \
+    curl -fsSL --retry 3 -O "${url}/mautrix-meta-${TARGETARCH}" && \
+    curl -fsSL --retry 3 -o mautrix-meta.sha256sums "${url}/sha256sums.txt" && \
+    grep -E "  mautrix-meta-${TARGETARCH}\$" mautrix-meta.sha256sums | sha256sum -c - && \
+    install -m 0755 "mautrix-meta-${TARGETARCH}" /out/usr/local/bin/mautrix-meta
 
-# Copy TDLib libraries and telegram-purple plugin from the isolated builder stage
-COPY --from=tdlib-builder /usr/local/lib/libTd* /usr/local/lib/
-COPY --from=tdlib-builder /usr/lib/*-linux-gnu/purple-2 /tmp/tdlib-purple-2/
-RUN ARCH_DIR=$(find /usr/lib -maxdepth 1 -type d -name '*-linux-gnu' | head -n1) && \
-    mkdir -p "${ARCH_DIR}/purple-2" && \
-    cp -a /tmp/tdlib-purple-2/. "${ARCH_DIR}/purple-2/" && \
-    rm -rf /tmp/tdlib-purple-2
+############################
+# s6 stage: s6-overlay (noarch + arch-specific)
+############################
+# Extracted here so the runtime stage doesn't need xz-utils. Each tarball is
+# checked against the .sha256 file its release publishes.
+FROM build-base AS s6
 
-WORKDIR /build/bitlbee-mastodon
-RUN ./autogen.sh && \
-    ./configure && \
-    make -j"$(nproc)" && \
-    make install
-
-WORKDIR /build
-# Pin whatsmeow (see WHATSMEOW_VERSION). Guarded so a changed go.mod.in fails the build.
-RUN grep -q '^\s*go.mau.fi/whatsmeow latest$' purple-whatsmeow/go.mod.in && \
-    sed -i "s|^\(\s*go.mau.fi/whatsmeow\) latest$|\1 ${WHATSMEOW_VERSION}|" purple-whatsmeow/go.mod.in && \
-    grep -q "go.mau.fi/whatsmeow ${WHATSMEOW_VERSION}" purple-whatsmeow/go.mod.in
-RUN cmake -S purple-whatsmeow -B whatsapp-build -DCMAKE_BUILD_TYPE=Release && \
-    cmake --build whatsapp-build && \
-    cmake --install whatsapp-build --strip
-
-RUN ldconfig && libtool --finish /usr/local/lib/bitlbee
-
-# The runtime stage copies /usr/local wholesale: drop what only a build reads
-# (pkg-config files, headers, libtool archives; BitlBee loads plugins by their
-# .so) and the man pages.
-RUN rm -rf /usr/local/lib/pkgconfig /usr/local/include/* /usr/local/share/man && \
-    find /usr/local/lib -name '*.la' -delete
-
-# Download and stage s6-overlay (noarch + arch-specific) into /s6-install.
-# Extracted here in the builder so the runtime stage doesn't need xz-utils.
-# Each tarball is checked against the .sha256 file its release publishes.
+ARG TARGETARCH
+ARG S6_OVERLAY_VERSION
 WORKDIR /build/s6
 RUN case "${TARGETARCH}" in \
       amd64) S6_ARCH="x86_64"  ;; \
       arm64) S6_ARCH="aarch64" ;; \
       *) echo "Unsupported arch: ${TARGETARCH}"; exit 1 ;; \
     esac && \
+    mkdir /out && \
     for f in s6-overlay-noarch.tar.xz "s6-overlay-${S6_ARCH}.tar.xz"; do \
       url="https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/${f}" && \
       curl -fsSL --retry 3 -o "${f}" "${url}" && \
       curl -fsSL --retry 3 -o "${f}.sha256" "${url}.sha256" && \
-      sha256sum -c "${f}.sha256" || exit 1; \
-    done && \
-    mkdir /s6-install && \
-    tar -C /s6-install -Jxpf s6-overlay-noarch.tar.xz && \
-    tar -C /s6-install -Jxpf "s6-overlay-${S6_ARCH}.tar.xz" && \
-    rm -rf /build/s6
+      sha256sum -c "${f}.sha256" && \
+      tar -C /out -Jxpf "${f}" || exit 1; \
+    done
+
+############################
+# rootfs stage: every component's /out, merged
+############################
+FROM build-base AS rootfs
+
+COPY --from=s6 /out/ /rootfs/
+COPY --from=bitlbee /out/ /rootfs/
+COPY --from=mastodon /out/ /rootfs/
+COPY --from=purple-discord /out/ /rootfs/
+COPY --from=purple-teams /out/ /rootfs/
+COPY --from=purple-googlechat /out/ /rootfs/
+COPY --from=whatsmeow /out/ /rootfs/
+COPY --from=tdlib /out/ /rootfs/
+COPY --from=downloads /out/ /rootfs/
+
+# Drop what only a build reads (pkg-config files, headers, libtool archives;
+# BitlBee loads plugins by their .so), the man pages, and the plugins' Pidgin
+# icons, which BitlBee never shows.
+RUN rm -rf /rootfs/usr/local/lib/pkgconfig /rootfs/usr/local/include \
+      /rootfs/usr/local/share/man /rootfs/usr/share/pixmaps && \
+    find /rootfs -name '*.la' -delete
 
 ############################
 # Runtime stage
@@ -364,42 +364,16 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/*
 
-# Install s6-overlay from builder stage (avoids needing xz-utils in the runtime image)
-COPY --from=builder /s6-install /
+# s6-overlay, BitlBee, its plugins and the prebuilt binaries
+COPY --from=rootfs /rootfs/ /
 
 # Copy s6-rc.d service definitions; run scripts must be executable
 COPY s6-overlay/s6-rc.d /etc/s6-overlay/s6-rc.d
 RUN chmod 755 /etc/s6-overlay/s6-rc.d/*/run
 
-# Copy binaries and libraries from builder
-COPY --from=builder /usr/local/lib /usr/local/lib
-COPY --from=builder /usr/local/sbin /usr/local/sbin
-COPY --from=builder /usr/local/bin /usr/local/bin
-COPY --from=builder /usr/local/share /usr/local/share
-COPY --from=builder /usr/local/etc /usr/local/etc
-
 # matrix2051: self-contained Elixir release (bundles ERTS)
 COPY --from=matrix2051-builder /opt/matrix2051 /opt/matrix2051
 COPY --chmod=755 scripts/matrix-register /usr/local/bin/matrix-register
-
-# Copy purple plugins and their dependencies
-COPY --from=builder /usr/lib/*-linux-gnu/purple-2 /tmp/purple-2/
-COPY --from=builder /usr/share/pixmaps/pidgin /usr/share/pixmaps/pidgin/
-
-# Install purple plugins to correct architecture directory
-RUN ARCH_DIR=$(find /usr/lib -maxdepth 1 -type d -name '*-linux-gnu' | head -n1) && \
-    mkdir -p "${ARCH_DIR}/purple-2" && \
-    if [ -d /tmp/purple-2 ]; then \
-      cp -a /tmp/purple-2/* "${ARCH_DIR}/purple-2/" && \
-      rm -rf /tmp/purple-2; \
-    fi && \
-    # Run ldconfig to update library cache
-    echo "/usr/local/lib" > /etc/ld.so.conf.d/usr-local.conf && \
-    ldconfig && \
-    # Verify plugins were copied
-    ls -la "${ARCH_DIR}/purple-2/" || echo "Warning: No plugins found" && \
-    # Sanity check: fail the build if the downloaded tuwunel binary can't run here
-    tuwunel --version
 
 # Create bitlbee user and directories with proper permissions
 RUN groupadd -r -g 1000 bitlbee && \
