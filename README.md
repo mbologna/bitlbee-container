@@ -92,7 +92,7 @@ docker volume create bitlbee-data
 # Run BitlBee (TLS only; connect your IRC client with SSL/TLS enabled)
 docker run -d \
   --name bitlbee \
-  --user $(id -u):$(id -g) \
+  --user 1000:1000 \
   -p 6697:6697 \
   -p 6698:6698 \
   -v bitlbee-data:/var/lib/bitlbee \
@@ -110,7 +110,7 @@ cd bitlbee-container
 
 # Configure environment
 cp .env.example .env
-# Edit .env with your UID/GID
+# Keep UID/GID at 1000: the bitlbee-data volume belongs to uid 1000
 
 # Start services
 docker-compose up -d

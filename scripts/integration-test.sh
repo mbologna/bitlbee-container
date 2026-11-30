@@ -52,6 +52,15 @@ if ! grep -q '10-init.sh exited 0' <<<"$init_logs"; then
 fi
 echo "First-run init OK"
 
+# MATRIX_REGISTRATION_TOKEN must reach the entrypoint (s6-overlay hides the
+# container's environment from scripts not run through with-contenv).
+if ! docker exec bitlbee-test grep -q 'registration_token = "ci-test-token"' \
+    /var/lib/bitlbee/conduwuit/conduwuit.toml; then
+  echo "FAIL: MATRIX_REGISTRATION_TOKEN was not applied"
+  docker logs bitlbee-test; docker rm -f bitlbee-test; exit 1
+fi
+echo "MATRIX_REGISTRATION_TOKEN applied"
+
 timeout 10s docker exec bitlbee-test nc -zv localhost 6697 || exit 1
 echo "IRC TLS port 6697 OK"
 
@@ -194,3 +203,21 @@ echo "IRC TLS port 6698 OK under restricted capabilities"
 
 docker stop bitlbee-test-restricted && docker rm bitlbee-test-restricted
 
+echo "=== Unprivileged run (mirrors docker-compose.yml) ==="
+# The whole container runs as uid 1000 with no capabilities, so s6-overlay
+# starts each service as that user instead of dropping to it, in a /run the
+# user owns.
+docker run -d --name bitlbee-test-user \
+  --user 1000:1000 --cap-drop=ALL --security-opt no-new-privileges:true \
+  --tmpfs /run:exec,mode=0755,uid=1000,gid=1000 \
+  -e MATRIX_REGISTRATION_TOKEN=ci-test-token-user \
+  "$IMAGE"
+
+wait_healthy bitlbee-test-user
+
+timeout 10s docker exec bitlbee-test-user nc -zv localhost 6697 || exit 1
+echo "IRC TLS port 6697 OK as uid 1000"
+timeout 10s docker exec bitlbee-test-user nc -zv localhost 6698 || exit 1
+echo "IRC TLS port 6698 OK as uid 1000"
+
+docker stop bitlbee-test-user && docker rm bitlbee-test-user

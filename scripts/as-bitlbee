@@ -1,0 +1,11 @@
+#!/bin/sh
+# as-bitlbee CMD [ARG...] — run CMD as the bitlbee user (uid 1000)
+#
+# s6-overlay starts as root by default, and each service drops to bitlbee
+# here. When the whole container already runs unprivileged (docker run
+# --user, compose's user:), s6-setuidgid would fail to set the supplementary
+# groups, so CMD just runs as the current user.
+if [ "$(id -u)" = 0 ]; then
+    exec s6-setuidgid bitlbee "$@"
+fi
+exec "$@"

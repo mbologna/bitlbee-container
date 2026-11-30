@@ -374,6 +374,7 @@ RUN chmod 755 /etc/s6-overlay/s6-rc.d/*/run
 # matrix2051: self-contained Elixir release (bundles ERTS)
 COPY --from=matrix2051-builder /opt/matrix2051 /opt/matrix2051
 COPY --chmod=755 scripts/matrix-register /usr/local/bin/matrix-register
+COPY --chmod=755 scripts/as-bitlbee /usr/local/bin/as-bitlbee
 
 # Create bitlbee user and directories with proper permissions
 RUN groupadd -r -g 1000 bitlbee && \

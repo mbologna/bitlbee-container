@@ -18,6 +18,10 @@ services:
       - bitlbee-data:/var/lib/bitlbee
 
     user: "${UID:-1000}:${GID:-1000}"
+    # Started unprivileged (user, cap_drop, no-new-privileges), s6-overlay
+    # can't prepare /run as root: give it one the user owns, executable.
+    tmpfs:
+      - /run:exec,mode=0755,uid=${UID:-1000},gid=${GID:-1000}
 
     environment:
       - TZ=${TZ:-UTC}

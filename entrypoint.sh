@@ -1,4 +1,5 @@
-#!/bin/bash
+#!/command/with-contenv bash
+# shellcheck shell=bash
 # entrypoint.sh — first-run initialization for tuwunel + mautrix-meta + bitlbee
 #
 # Installed as /etc/cont-init.d/10-init.sh; s6-overlay runs it before starting
@@ -18,6 +19,8 @@
 #   /var/lib/bitlbee/conduwuit/   — homeserver database + config
 #   /var/lib/bitlbee/mautrix-meta/ — bridge database + config + registration
 
+# with-contenv (shebang) gives this script the container's environment
+# (MATRIX_REGISTRATION_TOKEN), which s6-overlay keeps from cont-init scripts.
 # s6-overlay runs cont-init scripts as root; drop to bitlbee for all file writes.
 [ "$(id -u)" = "0" ] && exec s6-setuidgid bitlbee "$0" "$@"
 
