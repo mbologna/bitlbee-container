@@ -52,6 +52,15 @@ if ! grep -q '10-init.sh exited 0' <<<"$init_logs"; then
 fi
 echo "First-run init OK"
 
+# MATRIX_REGISTRATION_TOKEN must reach the entrypoint (s6-overlay hides the
+# container's environment from scripts not run through with-contenv).
+if ! docker exec bitlbee-test grep -q 'registration_token = "ci-test-token"' \
+    /var/lib/bitlbee/conduwuit/conduwuit.toml; then
+  echo "FAIL: MATRIX_REGISTRATION_TOKEN was not applied"
+  docker logs bitlbee-test; docker rm -f bitlbee-test; exit 1
+fi
+echo "MATRIX_REGISTRATION_TOKEN applied"
+
 timeout 10s docker exec bitlbee-test nc -zv localhost 6697 || exit 1
 echo "IRC TLS port 6697 OK"
 
