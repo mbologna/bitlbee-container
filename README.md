@@ -22,7 +22,7 @@ A Docker container for [BitlBee](https://www.bitlbee.org/) with extensive protoc
 - 🔐 **TLS-only:** stunnel terminates TLS inside the container; BitlBee and matrix2051 bind loopback-only
 - 📊 **Health checks:** Built-in monitoring with liveness/readiness probes
 - 📦 **SBOM generation:** Software Bill of Materials for supply chain security
-- 🔍 **Automated vulnerability scanning:** Trivy and Grype scans in CI/CD
+- 🔍 **Automated vulnerability scanning:** Trivy scans in CI/CD
 - 🚀 **Optimized builds:** Layer caching and multi-stage builds
 - ☸️ **Kubernetes-ready:** Production-grade manifests included
 
@@ -154,7 +154,7 @@ TELEGRAM_API_HASH=              # bridge is off until both are set
 
 ##### Data Persistence
 
-Data is stored in `./data` directory or the `bitlbee-data` named volume.
+Data is stored in the `bitlbee-data` named volume, mounted at `/var/lib/bitlbee`.
 
 
 ### Kubernetes
@@ -177,7 +177,7 @@ kubectl port-forward -n bitlbee svc/bitlbee 6697:6697 6698:6698
 
 ##### Data Persistence
 
-Managed by PersistentVolumeClaim (default: 128Mi, configurable in `k8s/pvc.yaml`).
+Managed by PersistentVolumeClaim (default: 1Gi, configurable in `k8s/pvc.yaml`).
 
 ##### Exposing Services
 
