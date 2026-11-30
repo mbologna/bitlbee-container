@@ -38,6 +38,7 @@ docker run -d --name bitlbee-test \
   -p 6698:6698 \
   -e UID=1000 -e GID=1000 \
   -e MATRIX_REGISTRATION_TOKEN=ci-test-token \
+  -e TELEGRAM_API_ID=12345 -e TELEGRAM_API_HASH=ci-test-hash \
   "$IMAGE"
 
 wait_healthy bitlbee-test
@@ -68,7 +69,7 @@ echo "=== Verifying plugin files ==="
 PURPLE_DIR=$(docker exec bitlbee-test find /usr/lib -maxdepth 3 -name "purple-2" -type d | head -1)
 BITLBEE_PLUGIN_DIR="/usr/local/lib/bitlbee"
 
-PURPLE_PLUGINS="libdiscord.so libteams.so libgooglechat.so libwhatsmeow.so libtelegram-tdlib.so"
+PURPLE_PLUGINS="libdiscord.so libteams.so libgooglechat.so libwhatsmeow.so"
 BITLBEE_PLUGINS="mastodon.so"
 
 for plugin in $PURPLE_PLUGINS; do
@@ -130,11 +131,11 @@ echo "matrix2051 plaintext port is loopback-only"
 docker exec bitlbee-test matrix-register ci ci-pass \
   || { echo "FAIL: matrix-register"; docker logs bitlbee-test; docker rm -f bitlbee-test; exit 1; }
 
-# SASL login as @ci:localhost on the built-in homeserver, then wait for the
-# bridge chat created by matrix-register to be listed with the bridge bot in
-# it: this exercises stunnel -> matrix2051 -> tuwunel -> mautrix-meta.
-python3 - <<'PYEOF2'
-import base64, ssl, socket, time, sys
+# SASL login as @ci:localhost on the built-in homeserver, then wait for each
+# bridge chat created by matrix-register to be listed with its bridge bot in
+# it: this exercises stunnel -> matrix2051 -> tuwunel -> each bridge.
+BRIDGES="facebook telegram" python3 - <<'PYEOF2'
+import base64, os, ssl, socket, time, sys
 
 ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
 ctx.check_hostname = False
@@ -168,14 +169,16 @@ with socket.create_connection(("localhost", 6698), timeout=15) as sock:
             print(buf.decode("utf-8", errors="replace"))
             print("FAIL: SASL login to matrix2051 failed", file=sys.stderr)
             sys.exit(1)
+        bridges = os.environ["BRIDGES"].split()
         buf, ok = lines_until(
             s, buf,
-            lambda o: "JOIN :#facebook-ci:localhost" in o and "facebookbot" in o, 60)
+            lambda o: all(f"JOIN :#{n}-ci:localhost" in o and f"{n}bot" in o
+                          for n in bridges), 60)
 
 output = buf.decode("utf-8", errors="replace")
 print(output)
 if not ok:
-    print("FAIL: bridge chat not listed, or the bridge bot is not in it", file=sys.stderr)
+    print("FAIL: a bridge chat is not listed, or its bridge bot is not in it", file=sys.stderr)
     sys.exit(1)
 PYEOF2
 echo "Matrix over IRC/TLS check OK"

@@ -27,6 +27,9 @@ services:
       - TZ=${TZ:-UTC}
       # Optional: fix the Matrix registration token (auto-generated if unset)
       - MATRIX_REGISTRATION_TOKEN=${MATRIX_REGISTRATION_TOKEN:-}
+      # Optional: Telegram API keys; the Telegram bridge is off without them
+      - TELEGRAM_API_ID=${TELEGRAM_API_ID:-}
+      - TELEGRAM_API_HASH=${TELEGRAM_API_HASH:-}
 
     healthcheck:
       test: ["CMD", "/usr/local/bin/healthcheck.sh"]

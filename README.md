@@ -36,7 +36,7 @@ A Docker container for [BitlBee](https://www.bitlbee.org/) with extensive protoc
 - Google Chat ([purple-googlechat](https://github.com/EionRobb/purple-googlechat))
 - Mastodon ([bitlbee-mastodon](https://github.com/kensanata/bitlbee-mastodon))
 - Microsoft Teams ([purple-teams](https://github.com/EionRobb/purple-teams))
-- Telegram ([tdlib-purple](https://github.com/BenWiederhake/tdlib-purple))
+- Telegram ([mautrix-telegram](https://github.com/mautrix/telegram) via built-in Matrix homeserver, reached on port 6698; needs your own API keys, see [Telegram](#example-telegram))
 - WhatsApp ([purple-whatsmeow](https://github.com/hoehermann/purple-gowhatsapp))
 
 **Matrix:** any homeserver, through [matrix2051](https://github.com/progval/matrix2051) on port 6698 (see [Matrix](#matrix)). This is a second IRC network next to BitlBee, not a BitlBee account.
@@ -66,11 +66,23 @@ The bundled component versions are recorded as image labels:
 docker inspect -f '{{json .Config.Labels}}' mbologna/bitlbee:<tag>
 ```
 
-Components with no usable release tags (tdlib-purple, matrix2051 and the
-EionRobb plugins) are built from a branch pinned to a commit, and labelled
+Components with no usable release tags (matrix2051 and the EionRobb
+plugins) are built from a branch pinned to a commit, and labelled
 with that commit's SHA. Renovate proposes each new branch commit as a pull
 request that merges only once the image builds and passes CI, so every
 upstream change shows up as a commit here before it reaches a release.
+
+### Upgrading: Telegram moved to port 6698
+
+Up to `5.x`, Telegram was a BitlBee account (`account add telegram`) through
+tdlib-purple, which was archived upstream in 2024 and built TDLib from that
+year. From `6.0.0`, Telegram is bridged by
+[mautrix-telegram](https://github.com/mautrix/telegram) on the built-in Matrix
+homeserver, like Facebook, and reached through port 6698. To move:
+
+1. Delete the old account in `&bitlbee`: `account list`, then
+   `account <id> del` and `save`.
+2. Get API keys and turn the bridge on, as in [Telegram](#example-telegram).
 
 ### Upgrading from conduwuit to tuwunel
 
@@ -133,6 +145,8 @@ MATRIX_PORT=6698                # matrix2051 TLS port (default: 6698)
 TZ=UTC                          # Timezone
 MATRIX_REGISTRATION_TOKEN=      # Optional: set a fixed Matrix registration token
                                  # (auto-generated on first run if left empty)
+TELEGRAM_API_ID=                # Optional: Telegram API keys; the Telegram
+TELEGRAM_API_HASH=              # bridge is off until both are set
 ```
 
 ##### Data Persistence
@@ -296,7 +310,7 @@ Facebook Messenger is bridged by [mautrix-meta](https://github.com/mautrix/meta)
    ```bash
    docker exec bitlbee matrix-register me 'my-password'
    ```
-   This also opens a chat with the bridge bot, `@facebookbot:localhost`, as the channel `#facebook-me:localhost`.
+   This also opens a chat with each bridge's bot, for Facebook `@facebookbot:localhost` as the channel `#facebook-me:localhost`.
 
 2. Connect to port 6698 as `me:localhost`, with the real name set to the built-in homeserver's address:
    ```
@@ -317,6 +331,20 @@ Facebook Messenger is bridged by [mautrix-meta](https://github.com/mautrix/meta)
    See the [mautrix-meta authentication docs](https://docs.mau.fi/bridges/go/meta/authentication.html) for details. Meta may flag the login as suspicious and ask for a captcha, a phone number or a password reset; enabling 2FA beforehand helps.
 
 Once linked, the bridge invites you to a Matrix room for each Facebook chat. Accept with `/join <channel>` when your client shows the invite. Each chat then appears as a `!…:localhost` channel when a message arrives (see the limitations above).
+
+### Example: Telegram
+
+Telegram is bridged by [mautrix-telegram](https://github.com/mautrix/telegram) on the same built-in homeserver. Telegram requires every client to bring its own API keys:
+
+1. Log in at [my.telegram.org/apps](https://my.telegram.org/apps) and create an application. Any name works.
+2. Put its `api_id` and `api_hash` in `.env` (or the container's environment) and restart the container:
+   ```env
+   TELEGRAM_API_ID=your-api-id
+   TELEGRAM_API_HASH=your-api-hash
+   ```
+   Without both, the bridge stays off and the log says so.
+3. Create your Matrix account and connect to port 6698 as in steps 1 and 2 of the Facebook example. An account created before the keys were set gets its Telegram chat from `matrix-register` run again with a new user, or by inviting `@telegrambot:localhost` to a direct chat.
+4. In `#telegram-me:localhost`, say `login phone` and follow the bot: it asks for your phone number, the code Telegram sends, and your 2FA password if you have one.
 
 `matrix-register` reads the registration token from the container. The token is also printed in the logs on first start, or can be fixed with `MATRIX_REGISTRATION_TOKEN` in `.env`.
 
