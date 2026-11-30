@@ -16,8 +16,6 @@
 # branch's new HEAD as a digest update; the comment's currentValue names the
 # branch it follows. git-refs gives no commit dates, so no release-age gate
 # applies: these updates are reviewed by hand, in one weekly PR (renovate.json).
-# renovate: datasource=git-refs depName=BenWiederhake/tdlib-purple packageName=https://github.com/BenWiederhake/tdlib-purple currentValue=master
-ARG TDLIB_PURPLE_VERSION=43e6cc2f14ccd08171b1515f6216f4bbf84eed80
 # Not tracked by Renovate (no release since 3.6): the tarball is checked
 # against this SHA-256. Bump both together.
 ARG BITLBEE_VERSION=3.6
@@ -31,6 +29,9 @@ ARG TUWUNEL_VERSION=1.9.4
 # Check https://github.com/mautrix/meta/releases for the latest version
 # renovate: datasource=github-releases depName=mautrix/meta
 ARG MAUTRIX_META_VERSION=0.2611.0
+# Telegram bridge (needs the user's own API keys, see README.md)
+# renovate: datasource=github-releases depName=mautrix/telegram
+ARG MAUTRIX_TELEGRAM_VERSION=0.2611.0
 # matrix2051 (Matrix client exposed as an IRC server) has no release tags;
 # built from main, pinned as above
 # renovate: datasource=git-refs depName=progval/matrix2051 packageName=https://github.com/progval/matrix2051 currentValue=main
@@ -77,10 +78,10 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
     # Build tools
-    autoconf automake build-essential cmake gcc git gperf libtool libtool-bin make pkg-config \
+    autoconf automake build-essential cmake gcc git libtool libtool-bin make pkg-config \
     # Protocol libraries
     libglib2.0-dev libotr5-dev libpurple-dev \
-    libgnutls28-dev libjson-glib-dev libnss3-dev libssl-dev libgcrypt20-dev libgcrypt-dev zlib1g-dev \
+    libgnutls28-dev libjson-glib-dev libnss3-dev libssl-dev libgcrypt20-dev libgcrypt-dev \
     # Media libraries
     libpng-dev libwebp-dev libgdk-pixbuf-xlib-2.0-dev libopusfile-dev \
     librsvg2-bin imagemagick \
@@ -99,28 +100,6 @@ git init -q "$1"
 git -C "$1" fetch -q --depth=1 "$2" "$3"
 git -C "$1" -c advice.detachedHead=false checkout -q FETCH_HEAD
 EOF
-
-############################
-# tdlib stage: TDLib and the telegram-purple plugin built against it
-############################
-FROM build-base AS tdlib
-
-ARG TDLIB_PURPLE_VERSION
-RUN fetch-commit tdlib-purple https://github.com/BenWiederhake/tdlib-purple.git "${TDLIB_PURPLE_VERSION}" && \
-    git -C tdlib-purple submodule update -q --init --recursive --depth=1
-
-WORKDIR /build/tdlib-purple/td
-RUN cmake -S . -B build -DCMAKE_BUILD_TYPE=Release && \
-    make -C build -j"$(nproc)" && \
-    make -C build install DESTDIR="$(pwd)/build/destdir"
-
-# The plugin links TDLib statically: only the plugin goes to /out
-WORKDIR /build/tdlib-purple
-RUN cmake -S . -B plugin-build \
-      -DTd_DIR="$(pwd)/td/build/destdir/usr/local/lib/cmake/Td/" \
-      -DNoVoip=True -DNoWebp=True && \
-    make -C plugin-build -j"$(nproc)" && \
-    make -C plugin-build install DESTDIR=/out
 
 ############################
 # matrix2051-builder stage
@@ -254,14 +233,28 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # tuwunel ships zstd-compressed static binaries; x86_64-v1 runs on any x86_64 CPU.
 # Every download is checked before use. Renovate bumps these versions, and a
 # checksum pinned here would go stale with each bump, so each file is checked
-# against what its release publishes: mautrix-meta's sha256sums.txt, and for
-# tuwunel, which publishes no checksum file, the SHA-256 GitHub records for
-# the release asset (release API).
+# against what its release publishes: the mautrix bridges' sha256sums.txt, and
+# for tuwunel, which publishes no checksum file, the SHA-256 GitHub records
+# for the release asset (release API).
 FROM build-base AS downloads
 
 ARG TARGETARCH
 WORKDIR /build/dl
 RUN mkdir -p /out/usr/local/bin
+
+# fetch-mautrix REPO VERSION BINARY ARCH installs mautrix/REPO's release
+# binary BINARY-ARCH as /out/usr/local/bin/BINARY, checked against the
+# release's sha256sums.txt.
+COPY --chmod=755 <<'EOF' /usr/local/bin/fetch-mautrix
+#!/bin/sh
+set -e
+url="https://github.com/mautrix/$1/releases/download/v$2"
+asset="$3-$4"
+curl -fsSL --retry 3 -o "${asset}" "${url}/${asset}"
+curl -fsSL --retry 3 -o "${asset}.sha256sums" "${url}/sha256sums.txt"
+grep -E "  ${asset}\$" "${asset}.sha256sums" | sha256sum -c -
+install -m 0755 "${asset}" "/out/usr/local/bin/$3"
+EOF
 
 ARG TUWUNEL_VERSION
 RUN case "${TARGETARCH}" in \
@@ -281,11 +274,10 @@ RUN case "${TARGETARCH}" in \
     chmod 755 /out/usr/local/bin/tuwunel
 
 ARG MAUTRIX_META_VERSION
-RUN url="https://github.com/mautrix/meta/releases/download/v${MAUTRIX_META_VERSION}" && \
-    curl -fsSL --retry 3 -O "${url}/mautrix-meta-${TARGETARCH}" && \
-    curl -fsSL --retry 3 -o mautrix-meta.sha256sums "${url}/sha256sums.txt" && \
-    grep -E "  mautrix-meta-${TARGETARCH}\$" mautrix-meta.sha256sums | sha256sum -c - && \
-    install -m 0755 "mautrix-meta-${TARGETARCH}" /out/usr/local/bin/mautrix-meta
+RUN fetch-mautrix meta "${MAUTRIX_META_VERSION}" mautrix-meta "${TARGETARCH}"
+
+ARG MAUTRIX_TELEGRAM_VERSION
+RUN fetch-mautrix telegram "${MAUTRIX_TELEGRAM_VERSION}" mautrix-telegram "${TARGETARCH}"
 
 ############################
 # s6 stage: s6-overlay (noarch + arch-specific)
@@ -323,7 +315,6 @@ COPY --from=purple-discord /out/ /rootfs/
 COPY --from=purple-teams /out/ /rootfs/
 COPY --from=purple-googlechat /out/ /rootfs/
 COPY --from=whatsmeow /out/ /rootfs/
-COPY --from=tdlib /out/ /rootfs/
 COPY --from=downloads /out/ /rootfs/
 
 # Drop what only a build reads (pkg-config files, headers, libtool archives;
@@ -375,6 +366,7 @@ RUN chmod 755 /etc/s6-overlay/s6-rc.d/*/run
 COPY --from=matrix2051-builder /opt/matrix2051 /opt/matrix2051
 COPY --chmod=755 scripts/matrix-register /usr/local/bin/matrix-register
 COPY --chmod=755 scripts/as-bitlbee /usr/local/bin/as-bitlbee
+COPY --chmod=755 scripts/run-bridge /usr/local/bin/run-bridge
 
 # Create bitlbee user and directories with proper permissions
 RUN groupadd -r -g 1000 bitlbee && \
@@ -416,11 +408,11 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=30s --retries=5 \
 # Bundled component versions, readable with:
 #   docker inspect -f '{{json .Config.Labels}}' mbologna/bitlbee:<tag>
 # Declared here, at the end, so a version bump doesn't invalidate the layers above.
-ARG TDLIB_PURPLE_VERSION
 ARG BITLBEE_VERSION
 ARG S6_OVERLAY_VERSION
 ARG TUWUNEL_VERSION
 ARG MAUTRIX_META_VERSION
+ARG MAUTRIX_TELEGRAM_VERSION
 ARG MATRIX2051_VERSION
 ARG PURPLE_DISCORD_VERSION
 ARG PURPLE_TEAMS_VERSION
@@ -431,11 +423,11 @@ LABEL org.opencontainers.image.title="BitlBee container" \
       org.opencontainers.image.description="A containerized version of BitlBee with additional plugins." \
       org.opencontainers.image.url="https://github.com/mbologna/bitlbee-container" \
       org.opencontainers.image.licenses="MIT" \
-      io.github.mbologna.bitlbee-container.tdlib-purple.version="${TDLIB_PURPLE_VERSION}" \
       io.github.mbologna.bitlbee-container.bitlbee.version="${BITLBEE_VERSION}" \
       io.github.mbologna.bitlbee-container.s6-overlay.version="${S6_OVERLAY_VERSION}" \
       io.github.mbologna.bitlbee-container.tuwunel.version="${TUWUNEL_VERSION}" \
       io.github.mbologna.bitlbee-container.mautrix-meta.version="${MAUTRIX_META_VERSION}" \
+      io.github.mbologna.bitlbee-container.mautrix-telegram.version="${MAUTRIX_TELEGRAM_VERSION}" \
       io.github.mbologna.bitlbee-container.matrix2051.version="${MATRIX2051_VERSION}" \
       io.github.mbologna.bitlbee-container.purple-discord.version="${PURPLE_DISCORD_VERSION}" \
       io.github.mbologna.bitlbee-container.purple-teams.version="${PURPLE_TEAMS_VERSION}" \

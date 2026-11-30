@@ -17,10 +17,11 @@
 # State lives in the persistent volume at /var/lib/bitlbee:
 #   /var/lib/bitlbee/conduwuit/    — homeserver database + config
 #   /var/lib/bitlbee/appservices/  — links to the bridges' registrations
-#   /var/lib/bitlbee/mautrix-meta/ — bridge database + config + registration
+#   /var/lib/bitlbee/mautrix-*/    — each bridge's database + config + registration
 
 # with-contenv (shebang) gives this script the container's environment
-# (MATRIX_REGISTRATION_TOKEN), which s6-overlay keeps from cont-init scripts.
+# (MATRIX_REGISTRATION_TOKEN, TELEGRAM_API_*), which s6-overlay keeps from
+# cont-init scripts.
 # s6-overlay runs cont-init scripts as root; drop to bitlbee for all file writes.
 [ "$(id -u)" = "0" ] && exec s6-setuidgid bitlbee "$0" "$@"
 
@@ -184,6 +185,20 @@ if grep -q "regex: '@facebook_.+:localhost'" "${BITLBEE_DATA}/mautrix-meta/regis
     echo "[init] Adding the bridge bot to the appservice namespace..."
     sed -i "s/regex: '@facebook_.+:localhost'/regex: '@facebook(bot|_.+):localhost'/" \
         "${BITLBEE_DATA}/mautrix-meta/registration.yaml"
+fi
+
+# Telegram. It needs an app's API keys (https://my.telegram.org/apps) and is
+# off without them: no registration link, and its service doesn't start. Keys
+# changed later are written into the existing config.
+if [ -n "${TELEGRAM_API_ID:-}" ] && [ -n "${TELEGRAM_API_HASH:-}" ]; then
+    setup_bridge telegram telegram 29317 mautrix-telegram \
+        "$(printf '    api_id: %s\n    api_hash: %s' "${TELEGRAM_API_ID}" "${TELEGRAM_API_HASH}")"
+    sed -i -e "s/^    api_id: .*/    api_id: ${TELEGRAM_API_ID}/" \
+        -e "s/^    api_hash: .*/    api_hash: ${TELEGRAM_API_HASH}/" \
+        "${BITLBEE_DATA}/mautrix-telegram/config.yaml"
+else
+    rm -f "${APPSERVICE_DIR}/telegram.yaml"
+    echo "[init] Telegram bridge off: set TELEGRAM_API_ID and TELEGRAM_API_HASH to turn it on"
 fi
 
 # ── Step 3: TLS certificate + stunnel config ─────────────────────────────────

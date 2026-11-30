@@ -1,0 +1,15 @@
+#!/bin/sh
+# run-bridge BINARY NETWORK — run script of a mautrix bridge service
+#
+# Starts /usr/local/bin/BINARY with its config from the volume once tuwunel
+# accepts connections. A bridge the entrypoint left off, with no
+# appservices/NETWORK.yaml (Telegram without API keys), is told not to
+# restart instead: s6-svc -O on its own service directory, the run script's.
+binary="$1"
+network="$2"
+if [ ! -e "/var/lib/bitlbee/appservices/${network}.yaml" ]; then
+    echo "${binary}: off (see the [init] lines at the start of the log)"
+    exec s6-svc -O .
+fi
+until nc -z 127.0.0.1 6167; do sleep 1; done
+exec as-bitlbee "/usr/local/bin/${binary}" --config "/var/lib/bitlbee/${binary}/config.yaml"
