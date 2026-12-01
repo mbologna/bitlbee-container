@@ -4,57 +4,86 @@
 #
 # Installed as /etc/cont-init.d/10-init.sh; s6-overlay runs it before starting
 # any services. On first run it writes, into the persistent volume:
-#   1. a conduwuit.toml for the local Matrix homeserver (tuwunel)
-#   2. each mautrix bridge's config and appservice registration, linked into
-#      appservices/, the directory tuwunel loads registrations from
+#   1. a config for the local Matrix homeserver (tuwunel)
+#   2. each mautrix bridge's config and appservice registration
 #   3. a self-signed TLS certificate
-# and on every run the stunnel config.
+# and on every run the stunnel config and the copies of the registrations
+# that tuwunel loads (appservices/).
 #
-# tuwunel is the successor of conduwuit, which this image shipped until 0.4.6.
-# It reads conduwuit's config and migrates its database in place, so the paths
-# below keep the conduwuit name, as upstream recommends.
-#
-# State lives in the persistent volume at /var/lib/bitlbee:
-#   /var/lib/bitlbee/conduwuit/    — homeserver database + config
-#   /var/lib/bitlbee/appservices/  — links to the bridges' registrations
-#   /var/lib/bitlbee/mautrix-*/    — each bridge's database + config + registration
+# Each service has its own user and owns one directory, mode 0700, so a
+# compromised service can't read the others' data:
+#   /var/lib/bitlbee/bitlbee/    — bitlbee: account files, libpurple data
+#   /var/lib/bitlbee/tuwunel/    — tuwunel: homeserver database + config
+#   /var/lib/bitlbee/matrix2051/ — matrix2051: its RELEASE_TMP
+#   /var/lib/bitlbee/ssl/        — stunnel: certificate and key
+#   /var/lib/bitlbee/mautrix-*/  — each bridge: database + config + registration
+# The volume root and appservices/ belong to root. Started as root (the
+# default), this script stays root and writes inside each directory as its
+# owner (run-as). Started as another user, everything belongs to that user.
 
 # with-contenv (shebang) gives this script the container's environment
 # (MATRIX_REGISTRATION_TOKEN, TELEGRAM_API_*), which s6-overlay keeps from
 # cont-init scripts.
-# s6-overlay runs cont-init scripts as root; drop to bitlbee for all file writes.
-[ "$(id -u)" = "0" ] && exec s6-setuidgid bitlbee "$0" "$@"
 
 set -euo pipefail
 
 BITLBEE_DATA="/var/lib/bitlbee"
-CONDUWUIT_DIR="${BITLBEE_DATA}/conduwuit"
+TUWUNEL_DIR="${BITLBEE_DATA}/tuwunel"
 APPSERVICE_DIR="${BITLBEE_DATA}/appservices"
+SSL_DIR="${BITLBEE_DATA}/ssl"
 
-mkdir -p "${CONDUWUIT_DIR}/db" "${APPSERVICE_DIR}"
+ROOT=0
+[ "$(id -u)" = 0 ] && ROOT=1
 
 # random N SET prints N random characters from the tr class SET. pipefail is
 # off in its subshell: tr gets SIGPIPE (exit 141) when head exits.
 random() { (set +o pipefail; tr -dc "$2" < /dev/urandom | head -c "$1"); }
 
+# own USER DIR: DIR exists, belongs to USER and only USER can open it.
+own() {
+    local user="$1" dir="$2"
+    if [ ! -d "${dir}" ]; then
+        mkdir -m 700 "${dir}"
+        [ "${ROOT}" = 1 ] && chown "${user}:${user}" "${dir}"
+    fi
+    run-as "${user}" chmod 700 "${dir}"
+}
+
+# write_as USER FILE: write stdin to FILE as USER.
+# shellcheck disable=SC2016  # $1 is the inner shell's argument
+write_as() { run-as "$1" sh -c 'cat > "$1"' sh "$2"; }
+
+# The volume root belongs to root, so no service can rename or replace
+# another's directory. The image gives it to uid 1000 for a non-root start.
+if [ "${ROOT}" = 1 ]; then
+    chown root:root "${BITLBEE_DATA}"
+    chmod 755 "${BITLBEE_DATA}"
+fi
+[ -d "${APPSERVICE_DIR}" ] || mkdir -m 755 "${APPSERVICE_DIR}"
+
+own bitlbee "${BITLBEE_DATA}/bitlbee"
+own tuwunel "${TUWUNEL_DIR}"
+own matrix2051 "${BITLBEE_DATA}/matrix2051"
+own stunnel "${SSL_DIR}"
+
 # ── Step 1: homeserver config ─────────────────────────────────────────────────
-# tuwunel is a lightweight Matrix homeserver (conduwuit's successor, written in Rust).
-# It runs on loopback only — no external Matrix federation, no TLS needed.
+# tuwunel is a lightweight Matrix homeserver written in Rust. It runs on
+# loopback only — no external Matrix federation, no TLS needed.
 # allow_registration + registration_token means only people with the token can
 # create accounts. Print the token clearly so the user can find it in the logs.
-if [ ! -f "${CONDUWUIT_DIR}/conduwuit.toml" ]; then
+if [ ! -f "${TUWUNEL_DIR}/tuwunel.toml" ]; then
     echo "[init] Generating homeserver config..."
 
     # Allow overriding the registration token via environment variable.
     REG_TOKEN="${MATRIX_REGISTRATION_TOKEN:-$(random 32 'a-zA-Z0-9')}"
 
-    cat > "${CONDUWUIT_DIR}/conduwuit.toml" <<EOF
+    write_as tuwunel "${TUWUNEL_DIR}/tuwunel.toml" <<EOF
 [global]
 # The Matrix server name embedded in all user IDs: @user:localhost
 # Changing this after first run will break existing accounts.
 server_name = "localhost"
 
-database_path = "${CONDUWUIT_DIR}/db"
+database_path = "${TUWUNEL_DIR}/db"
 
 # Loopback only — BitlBee and the bridges connect from inside the container
 address = "127.0.0.1"
@@ -89,57 +118,29 @@ EOF
     echo ""
 fi
 
-# conduwuit -> tuwunel migration. The first tuwunel start converts a conduwuit
-# database in place, and older images can't open it afterwards: keep a copy
-# first. The marker is written right after the copy, so a start that fails
-# mid-migration can't make the next one replace the copy with a half-migrated
-# database.
-MIGRATION_MARKER="${CONDUWUIT_DIR}/.migrated-to-tuwunel"
-if [ ! -f "${MIGRATION_MARKER}" ] && [ -f "${CONDUWUIT_DIR}/db/CURRENT" ]; then
-    BACKUP_DIR="${CONDUWUIT_DIR}/db.conduwuit-0.4.6-backup"
-    echo "[init] Existing conduwuit database: migrating to tuwunel (one-way)."
-    echo "[init] Keeping a copy in ${BACKUP_DIR}; delete it once everything works."
-    rm -rf "${BACKUP_DIR}"
-    cp -a "${CONDUWUIT_DIR}/db" "${BACKUP_DIR}"
-fi
-touch "${MIGRATION_MARKER}"
-
-# Older images registered the Facebook bridge from the admin room, which keeps
-# the registration in the homeserver's database. The same id in appservice_dir
-# would stop tuwunel loading any appservice, so drop the database copy once,
-# in maintenance mode (no connections), before turning appservice_dir on.
-if ! grep -q '^appservice_dir' "${CONDUWUIT_DIR}/conduwuit.toml"; then
-    if [ -f "${CONDUWUIT_DIR}/db/CURRENT" ]; then
-        echo "[init] Moving the bridge registration out of the homeserver database..."
-        /usr/local/bin/tuwunel --config "${CONDUWUIT_DIR}/conduwuit.toml" --maintenance \
-            -O admin_execute_errors_ignore=true \
-            --execute 'appservices unregister facebook-bridge' \
-            --execute 'server shutdown'
-    fi
-    printf '\n# The bridges'"'"' registrations, one YAML file each\nappservice_dir = "%s"\n' \
-        "${APPSERVICE_DIR}" >> "${CONDUWUIT_DIR}/conduwuit.toml"
-fi
-
 # ── Step 2: bridges ───────────────────────────────────────────────────────────
-# setup_bridge NETWORK ID PORT BINARY [NETWORK_YAML]
+# setup_bridge NETWORK PORT BINARY [NETWORK_YAML]
 #
-# On first run, writes the bridge's config and has the bridge generate its
-# registration (random tokens, user namespace) from it. Every run links the
-# registration into appservices/ as NETWORK.yaml, which matrix-register reads.
-# The bridge bot is @NETWORKbot:localhost and its puppets @NETWORK_*:localhost.
+# BINARY is also the bridge's user and directory name. On first run, writes
+# the bridge's config and has the bridge generate its registration (random
+# tokens, user namespace) from it, both as the bridge's user. Every run copies
+# the registration to appservices/NETWORK.yaml, which only tuwunel (and
+# matrix-register, which runs as tuwunel) can read. The appservice id is
+# NETWORK, the bot @NETWORKbot:localhost and its puppets @NETWORK_*:localhost.
 # NETWORK_YAML, indented four spaces, fills the config's network section.
 setup_bridge() {
-    local network="$1" id="$2" port="$3" binary="$4" network_yaml="${5:-}"
+    local network="$1" port="$2" binary="$3" network_yaml="${4:-}"
     local dir="${BITLBEE_DATA}/${binary}"
 
-    mkdir -p "${dir}"
+    own "${binary}" "${dir}"
     if [ ! -f "${dir}/registration.yaml" ]; then
         echo "[init] Generating the ${binary} config and registration..."
         # bridge.permissions controls who may use the bridge:
         #   '*': relay        → anyone can receive messages but can't log in
         #   'localhost': user → accounts on this server can link their account
         # The bridge fills in every setting left out here on its first start.
-        cat > "${dir}/config.yaml" <<EOF
+        {
+            cat <<EOF
 homeserver:
     address: http://127.0.0.1:6167
     domain: localhost
@@ -148,7 +149,7 @@ appservice:
     address: http://127.0.0.1:${port}
     hostname: 127.0.0.1
     port: ${port}
-    id: ${id}
+    id: ${network}
     bot:
         username: ${network}bot
     username_template: ${network}_{{.}}
@@ -168,37 +169,33 @@ logging:
         - type: stdout
           format: pretty-colored
 EOF
-        if [ -n "${network_yaml}" ]; then
-            printf '\nnetwork:\n%s\n' "${network_yaml}" >> "${dir}/config.yaml"
-        fi
-        "/usr/local/bin/${binary}" -c "${dir}/config.yaml" -g -r "${dir}/registration.yaml" > /dev/null
+            if [ -n "${network_yaml}" ]; then
+                printf '\nnetwork:\n%s\n' "${network_yaml}"
+            fi
+        } | write_as "${binary}" "${dir}/config.yaml"
+        run-as "${binary}" "/usr/local/bin/${binary}" \
+            -c "${dir}/config.yaml" -g -r "${dir}/registration.yaml" > /dev/null
     fi
-    ln -sfn "../${binary}/registration.yaml" "${APPSERVICE_DIR}/${network}.yaml"
+    if [ "${ROOT}" = 1 ]; then
+        install -m 0640 -o root -g tuwunel "${dir}/registration.yaml" "${APPSERVICE_DIR}/${network}.yaml"
+    else
+        install -m 0600 "${dir}/registration.yaml" "${APPSERVICE_DIR}/${network}.yaml"
+    fi
 }
 
-# Facebook Messenger
-setup_bridge facebook facebook-bridge 29319 mautrix-meta
-
-# Registrations written before the bot was in the namespace get it added;
-# tuwunel reads the file on every start.
-if grep -q "regex: '@facebook_.+:localhost'" "${BITLBEE_DATA}/mautrix-meta/registration.yaml"; then
-    echo "[init] Adding the bridge bot to the appservice namespace..."
-    sed -i "s/regex: '@facebook_.+:localhost'/regex: '@facebook(bot|_.+):localhost'/" \
-        "${BITLBEE_DATA}/mautrix-meta/registration.yaml"
-fi
-
-# Instagram DMs, Signal and Slack
-setup_bridge instagram instagram 29330 mautrix-instagram
-setup_bridge signal signal 29328 mautrix-signal
-setup_bridge slack slack 29335 mautrix-slack
+setup_bridge facebook 29319 mautrix-meta
+setup_bridge instagram 29330 mautrix-instagram
+setup_bridge signal 29328 mautrix-signal
+setup_bridge slack 29335 mautrix-slack
 
 # Telegram. It needs an app's API keys (https://my.telegram.org/apps) and is
-# off without them: no registration link, and its service doesn't start. Keys
+# off without them: no registration copy, and its service doesn't start. Keys
 # changed later are written into the existing config.
 if [ -n "${TELEGRAM_API_ID:-}" ] && [ -n "${TELEGRAM_API_HASH:-}" ]; then
-    setup_bridge telegram telegram 29317 mautrix-telegram \
+    setup_bridge telegram 29317 mautrix-telegram \
         "$(printf '    api_id: %s\n    api_hash: %s' "${TELEGRAM_API_ID}" "${TELEGRAM_API_HASH}")"
-    sed -i -e "s/^    api_id: .*/    api_id: ${TELEGRAM_API_ID}/" \
+    run-as mautrix-telegram sed -i \
+        -e "s/^    api_id: .*/    api_id: ${TELEGRAM_API_ID}/" \
         -e "s/^    api_hash: .*/    api_hash: ${TELEGRAM_API_HASH}/" \
         "${BITLBEE_DATA}/mautrix-telegram/config.yaml"
 else
@@ -211,19 +208,17 @@ fi
 # plaintext from outside the container. stunnel terminates TLS on 6697 and
 # forwards to 127.0.0.1:6667. The self-signed cert lives in the persistent
 # volume so it survives container restarts.
-SSL_DIR="${BITLBEE_DATA}/ssl"
 if [ ! -f "${SSL_DIR}/bitlbee.pem" ]; then
     echo "[init] Generating self-signed TLS certificate..."
-    mkdir -p "${SSL_DIR}"
-    openssl req -x509 -newkey rsa:4096 \
-        -keyout "${SSL_DIR}/key.pem" \
-        -out "${SSL_DIR}/cert.pem" \
-        -days 3650 -nodes \
-        -subj "/CN=bitlbee" 2>/dev/null
     # stunnel expects cert and key concatenated in a single PEM file
-    cat "${SSL_DIR}/cert.pem" "${SSL_DIR}/key.pem" > "${SSL_DIR}/bitlbee.pem"
-    rm "${SSL_DIR}/cert.pem" "${SSL_DIR}/key.pem"
-    chmod 600 "${SSL_DIR}/bitlbee.pem"
+    # shellcheck disable=SC2016  # $1 is the inner shell's argument
+    run-as stunnel sh -c '
+        cd "$1" &&
+        openssl req -x509 -newkey rsa:4096 -keyout key.pem -out cert.pem \
+            -days 3650 -nodes -subj "/CN=bitlbee" 2>/dev/null &&
+        cat cert.pem key.pem > bitlbee.pem &&
+        rm cert.pem key.pem &&
+        chmod 600 bitlbee.pem' sh "${SSL_DIR}"
     echo "[init] TLS certificate written to ${SSL_DIR}/bitlbee.pem"
 fi
 
@@ -243,11 +238,10 @@ accept = 6698
 connect = 127.0.0.1:2051
 cert = ${SSL_DIR}/bitlbee.pem
 EOF
-
-# matrix2051's RELEASE_TMP (see s6-rc.d/matrix2051/run)
-mkdir -p "${BITLBEE_DATA}/matrix2051"
+chmod 644 "${BITLBEE_DATA}/stunnel.conf"
 
 # ── Step 4: hand off to s6-overlay ───────────────────────────────────────────
 # s6-overlay now starts tuwunel → the bridges, bitlbee and matrix2051 →
-# stunnel, in dependency order, and restarts any process that crashes.
+# stunnel, in dependency order, each as its own user, and restarts any
+# process that crashes.
 exit 0

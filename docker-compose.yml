@@ -17,12 +17,6 @@ services:
     volumes:
       - bitlbee-data:/var/lib/bitlbee
 
-    user: "${UID:-1000}:${GID:-1000}"
-    # Started unprivileged (user, cap_drop, no-new-privileges), s6-overlay
-    # can't prepare /run as root: give it one the user owns, executable.
-    tmpfs:
-      - /run:exec,mode=0755,uid=${UID:-1000},gid=${GID:-1000}
-
     environment:
       - TZ=${TZ:-UTC}
       # Optional: fix the Matrix registration token (auto-generated if unset)
@@ -60,8 +54,18 @@ services:
     security_opt:
       - no-new-privileges:true
 
+    # s6-overlay starts as root and runs each service as its own user: it
+    # needs to switch users (SETUID, SETGID), signal them (KILL), give each
+    # its directory (CHOWN) and read the bridges' registrations
+    # (DAC_READ_SEARCH). Nothing else.
     cap_drop:
       - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+      - KILL
+      - CHOWN
+      - DAC_READ_SEARCH
 
 volumes:
   bitlbee-data:

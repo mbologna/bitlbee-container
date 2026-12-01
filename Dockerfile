@@ -22,8 +22,7 @@ ARG BITLBEE_VERSION=3.6
 ARG BITLBEE_SHA256=9f15de46f29b46bf1e39fc50bdf4515e71b17f551f3955094c5da792d962107e
 # renovate: datasource=github-releases depName=just-containers/s6-overlay
 ARG S6_OVERLAY_VERSION=3.2.3.0
-# Matrix homeserver. tuwunel is the successor of conduwuit (archived at 0.4.6) and
-# migrates a conduwuit database in place on first start (one-way).
+# Matrix homeserver
 # renovate: datasource=github-releases depName=matrix-construct/tuwunel
 ARG TUWUNEL_VERSION=2.1.0
 # Facebook Messenger and Instagram bridges (one release, two binaries)
@@ -385,21 +384,30 @@ RUN chmod 755 /etc/s6-overlay/s6-rc.d/*/run
 # matrix2051: self-contained Elixir release (bundles ERTS)
 COPY --from=matrix2051-builder /opt/matrix2051 /opt/matrix2051
 COPY --chmod=755 scripts/matrix-register /usr/local/bin/matrix-register
-COPY --chmod=755 scripts/as-bitlbee /usr/local/bin/as-bitlbee
+COPY --chmod=755 scripts/run-as /usr/local/bin/run-as
 COPY --chmod=755 scripts/run-bridge /usr/local/bin/run-bridge
 
-# Create bitlbee user and directories with proper permissions
-RUN groupadd -r -g 1000 bitlbee && \
-    useradd --system --uid 1000 --gid 1000 \
-      --home-dir /var/lib/bitlbee \
-      --shell /usr/sbin/nologin \
-      --comment "BitlBee IRC Gateway" \
-      bitlbee && \
-    mkdir -p /var/lib/bitlbee /var/run && \
-    chown -R bitlbee:bitlbee /var/lib/bitlbee && \
-    touch /var/run/bitlbee.pid && \
-    chown bitlbee:bitlbee /var/run/bitlbee.pid && \
-    chmod 644 /var/run/bitlbee.pid
+# One user per service, uid and gid 1000 upwards, each owning its directory
+# in /var/lib/bitlbee (entrypoint.sh), so a compromised service can't read
+# the others' data. Started as root, s6-overlay runs each service as its user.
+#
+# Started as uid 1000 instead (docker run --user), every service runs as that
+# user, in a /run and a /var/lib/bitlbee it owns; the entrypoint takes the
+# latter back for root on a root start.
+#
+# No file keeps a setuid or setgid bit (s6-overlay-suexec, su, passwd, ...):
+# a root start doesn't need them, and a uid 1000 start has /run already.
+RUN uid=1000 && \
+    for name in bitlbee tuwunel matrix2051 stunnel \
+        mautrix-meta mautrix-instagram mautrix-signal mautrix-slack mautrix-telegram; do \
+      groupadd --system --gid "${uid}" "${name}" && \
+      useradd --system --uid "${uid}" --gid "${uid}" --no-create-home \
+        --home-dir /nonexistent --shell /usr/sbin/nologin "${name}" && \
+      uid=$((uid + 1)) || exit 1; \
+    done && \
+    mkdir -p /var/lib/bitlbee && \
+    chown 1000:1000 /var/lib/bitlbee /run && \
+    find / -xdev -type f -perm /6000 -exec chmod a-s {} +
 
 # Health check script: every service is listening (stunnel on the TLS ports 6697
 # and 6698, BitlBee on 6667 and matrix2051 on 2051 behind it). It reads the

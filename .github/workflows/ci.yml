@@ -52,11 +52,11 @@ jobs:
         for f in /usr/local/sbin/bitlbee /usr/local/lib/bitlbee/*.so
         /usr/lib/*/purple-2/*.so; do dpkg -S "$f" >/dev/null 2>&1 ||
         ! ldd "$f" | grep "not found" || { echo "$f"; exit 1; }; done
-      # Image policy check: s6-overlay runs as root as PID 1 to supervise the
-      # services, and each service drops to UID 1000 (s6-setuidgid).
+      # Image policy check: s6-overlay runs as root as PID 1 so it can run
+      # each service as its own user.
       allow_root: >-
-        s6-overlay runs as root as PID 1 to supervise the services; each
-        service runs as UID 1000 (s6-setuidgid)
+        s6-overlay runs as PID 1 as root, with only SETUID, SETGID, KILL,
+        CHOWN and DAC_READ_SEARCH, to run each service as its own user
     secrets: inherit
 
   # Monday's schedule tags vX.Y.Z when a feat, fix, perf, revert or breaking commit
