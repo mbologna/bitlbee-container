@@ -5,361 +5,201 @@
 [![Docker Image Size](https://img.shields.io/docker/image-size/mbologna/bitlbee/latest)](https://hub.docker.com/r/mbologna/bitlbee)
 [![License](https://img.shields.io/github/license/mbologna/bitlbee-container)](LICENSE)
 
-> **Renamed on 2026-11-11.** This repository was `docker-bitlbee` and the image
-> was `mbologna/docker-bitlbee`; pull `mbologna/bitlbee` (or
-> `ghcr.io/mbologna/bitlbee`) instead. The old image was deleted on
-> 2026-11-20, so images exist from 5.1.0 on, the first release published under
-> the new name. The component version labels moved
-> from `io.github.mbologna.docker-bitlbee.*` to
-> `io.github.mbologna.bitlbee-container.*` in the release after 5.1.0.
+[BitlBee](https://www.bitlbee.org/) with libpurple plugins, plus a private Matrix
+homeserver and mautrix bridges, in one image for `linux/amd64` and `linux/arm64`.
+It listens on two ports, both IRC over TLS:
 
-A Docker container for [BitlBee](https://www.bitlbee.org/) with extensive protocol support via plugins. TLS is built in: the container only listens on port **6697** (BitlBee) and port **6698** (Matrix), both IRC over TLS; plaintext is never exposed.
+- **6697**: BitlBee, for the protocols it reaches through plugins.
+- **6698**: [matrix2051](https://github.com/progval/matrix2051), a second IRC
+  network for Matrix and the bridged networks.
 
-## Technical Features
+stunnel terminates TLS; BitlBee and matrix2051 listen on loopback only. Every
+service runs as uid 1000, supervised by s6-overlay. Downloaded binaries are
+checked against their published checksums at build time.
 
-- 🏗️ **Multi-architecture support:** `linux/amd64`, `linux/arm64`
-- 🔒 **Security-hardened:** every service runs as uid 1000, minimal capabilities, security contexts. The s6-overlay supervisor (PID 1) starts as root by default and drops to uid 1000 for each service; run the container with `--user` (as below) to start it unprivileged. Downloaded binaries and tarballs are checksum-verified at build time.
-- 🔐 **TLS-only:** stunnel terminates TLS inside the container; BitlBee and matrix2051 bind loopback-only
-- 📊 **Health checks:** Built-in monitoring with liveness/readiness probes
-- 📦 **SBOM generation:** Software Bill of Materials for supply chain security
-- 🔍 **Automated vulnerability scanning:** Trivy scans in CI/CD
-- 🚀 **Optimized builds:** Layer caching and multi-stage builds
-- ☸️ **Kubernetes-ready:** Production-grade manifests included
+> Renamed on 2026-11-11 from `docker-bitlbee`: pull `mbologna/bitlbee` or
+> `ghcr.io/mbologna/bitlbee`. Images exist from 5.1.0 on.
 
-## Supported Protocols
+## Protocols
 
-**Built-in:** BitlBee's [built-in protocols](https://wiki.bitlbee.org/)
+| Network | Port | Through |
+|---|---|---|
+| BitlBee's [built-in protocols](https://wiki.bitlbee.org/) (XMPP, IRC, …) | 6697 | BitlBee |
+| Discord | 6697 | [purple-discord](https://github.com/EionRobb/purple-discord) |
+| Google Chat | 6697 | [purple-googlechat](https://github.com/EionRobb/purple-googlechat) |
+| Mastodon | 6697 | [bitlbee-mastodon](https://github.com/kensanata/bitlbee-mastodon) |
+| Microsoft Teams | 6697 | [purple-teams](https://github.com/EionRobb/purple-teams) |
+| WhatsApp | 6697 | [purple-whatsmeow](https://github.com/hoehermann/purple-gowhatsapp) |
+| Matrix, any homeserver | 6698 | [matrix2051](https://github.com/progval/matrix2051) |
+| Facebook Messenger, Instagram DMs | 6698 | [mautrix-meta](https://github.com/mautrix/meta) |
+| Signal | 6698 | [mautrix-signal](https://github.com/mautrix/signal) |
+| Slack | 6698 | [mautrix-slack](https://github.com/mautrix/slack) |
+| Telegram (needs your own API keys) | 6698 | [mautrix-telegram](https://github.com/mautrix/telegram) |
 
-**Via Plugins:**
-- Discord ([purple-discord](https://github.com/EionRobb/purple-discord))
-- Facebook Messenger ([mautrix-meta](https://github.com/mautrix/meta) via built-in Matrix homeserver, reached on port 6698)
-- Google Chat ([purple-googlechat](https://github.com/EionRobb/purple-googlechat))
-- Instagram DMs ([mautrix-meta](https://github.com/mautrix/meta)'s Instagram bridge, port 6698)
-- Mastodon ([bitlbee-mastodon](https://github.com/kensanata/bitlbee-mastodon))
-- Microsoft Teams ([purple-teams](https://github.com/EionRobb/purple-teams))
-- Signal ([mautrix-signal](https://github.com/mautrix/signal), port 6698)
-- Slack ([mautrix-slack](https://github.com/mautrix/slack), port 6698)
-- Telegram ([mautrix-telegram](https://github.com/mautrix/telegram) via built-in Matrix homeserver, reached on port 6698; needs your own API keys, see [Telegram](#example-telegram))
-- WhatsApp ([purple-whatsmeow](https://github.com/hoehermann/purple-gowhatsapp))
+The mautrix bridges run on the built-in homeserver,
+[tuwunel](https://github.com/matrix-construct/tuwunel), which listens on
+loopback and doesn't federate. BitlBee's built-in Twitter/X support needs a
+paid API key.
 
-**Matrix:** any homeserver, through [matrix2051](https://github.com/progval/matrix2051) on port 6698 (see [Matrix](#matrix)). This is a second IRC network next to BitlBee, not a BitlBee account.
+## Run
 
-> **Note:** Twitter/X's built-in BitlBee support requires a paid API key since free-tier access was removed in 2023.
-
-## Versioning
-
-The image has its own version, with BitlBee's as build metadata: the tag
-`v5.2.0+up3.6` is version 5.2.0 of this repository, built on BitlBee 3.6, and
-publishes the image as `mbologna/bitlbee:5.2.0`, `5.2` and `latest` (image tags
-can't contain `+`). The version follows the Conventional Commits: a `feat` is
-a minor, a `fix` a patch, a breaking change a major. A plugin or base image
-update ships in a maintenance release, and a rebuild that fixes CVEs in a
-security release, both patches. A new BitlBee version releases on its own, as
-a minor or, if it breaks something, a major. See the
-[versioning standard](https://github.com/mbologna/.github/blob/main/VERSIONING.md).
-
-Every release is tagged this way. The releases first published as
-`v3.6.0` to `v3.6.18`, BitlBee's version with a rebuild counter, are now
-`v1.0.0+up3.6` to `v1.1.14+up3.6`. `v4.0.0+up3.6` onwards keep their numbers,
-which are their image tags (published from `5.1.0`).
-
-The bundled component versions are recorded as image labels:
+Docker:
 
 ```bash
-docker inspect -f '{{json .Config.Labels}}' mbologna/bitlbee:<tag>
-```
-
-Components with no usable release tags (matrix2051 and the EionRobb
-plugins) are built from a branch pinned to a commit, and labelled
-with that commit's SHA. Renovate proposes each new branch commit as a pull
-request that merges only once the image builds and passes CI, so every
-upstream change shows up as a commit here before it reaches a release.
-
-### Upgrading: Telegram moved to port 6698
-
-Up to `5.x`, Telegram was a BitlBee account (`account add telegram`) through
-tdlib-purple, which was archived upstream in 2024 and built TDLib from that
-year. From `6.0.0`, Telegram is bridged by
-[mautrix-telegram](https://github.com/mautrix/telegram) on the built-in Matrix
-homeserver, like Facebook, and reached through port 6698. To move:
-
-1. Delete the old account in `&bitlbee`: `account list`, then
-   `account <id> del` and `save`.
-2. Get API keys and turn the bridge on, as in [Telegram](#example-telegram).
-
-### Upgrading from conduwuit to tuwunel
-
-Images up to `4.x` shipped the Matrix homeserver conduwuit 0.4.6, which is no longer maintained. Later images ship its successor, [tuwunel](https://github.com/matrix-construct/tuwunel). The first start on an existing volume:
-
-- copies the database to `/var/lib/bitlbee/conduwuit/db.conduwuit-0.4.6-backup`, then
-- migrates the database in place. Accounts, rooms and the Facebook bridge are kept.
-
-The migration is one-way: older images can't open the migrated database. To go back, stop the container and restore the copy. Once everything works, delete the copy to free the space. Paths and the config file keep the `conduwuit` name, as upstream recommends.
-
-## Quick Start
-
-### Docker
-
-```bash
-# Create a volume for persistent data
 docker volume create bitlbee-data
-
-# Run BitlBee (TLS only; connect your IRC client with SSL/TLS enabled)
-docker run -d \
-  --name bitlbee \
-  --user 1000:1000 \
-  -p 6697:6697 \
-  -p 6698:6698 \
+docker run -d --name bitlbee --user 1000:1000 \
+  -p 6697:6697 -p 6698:6698 \
   -v bitlbee-data:/var/lib/bitlbee \
   mbologna/bitlbee:latest
 ```
 
-A self-signed TLS certificate is generated automatically on first run and stored in the persistent volume. Replace `/var/lib/bitlbee/ssl/bitlbee.pem` with your own certificate if needed.
+Docker Compose: copy [`.env.example`](.env.example) to `.env`, adjust it, and
+run `docker compose up -d`. [`docker-compose.yml`](docker-compose.yml) starts
+the container unprivileged, with every capability dropped.
 
-### Docker Compose
+Kubernetes: `kubectl apply -k k8s/` creates the `bitlbee` namespace, a 1Gi
+PersistentVolumeClaim, the Deployment and a ClusterIP Service. Settings live in
+[`k8s/configmap.yaml`](k8s/configmap.yaml), storage size in
+[`k8s/pvc.yaml`](k8s/pvc.yaml) and resource limits in
+[`k8s/deployment.yaml`](k8s/deployment.yaml). IRC is raw TCP, which HTTP
+Ingress controllers don't carry: [`k8s/ingress.yaml`](k8s/ingress.yaml) has
+NodePort and LoadBalancer Services to uncomment, or use
+`kubectl port-forward -n bitlbee svc/bitlbee 6697 6698`.
 
-```bash
-# Clone repository
-git clone https://github.com/mbologna/bitlbee-container.git
-cd bitlbee-container
+## Configuration
 
-# Configure environment
-cp .env.example .env
-# Keep UID/GID at 1000: the bitlbee-data volume belongs to uid 1000
+Environment variables, all optional:
 
-# Start services
-docker-compose up -d
+| Variable | Default | Effect |
+|---|---|---|
+| `MATRIX_REGISTRATION_TOKEN` | random, printed in the first log | Token for creating accounts on the built-in homeserver |
+| `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | unset | Turn the Telegram bridge on; it stays off without both |
+| `TZ` | `UTC` | Time zone |
+| `UID`, `GID`, `BITLBEE_PORT`, `MATRIX_PORT` | `1000`, `1000`, `6697`, `6698` | Compose only: user and host ports. Keep uid 1000 with the named volume, which belongs to it |
 
-# Access BitlBee (TLS)
-# IRC over TLS: localhost:6697 (BitlBee), localhost:6698 (Matrix)
-```
+All state lives in `/var/lib/bitlbee`. On first start the container writes a
+self-signed certificate to `/var/lib/bitlbee/ssl/bitlbee.pem`; replace it
+with your own (certificate and key in one PEM file) and restart.
 
-#### Docker Compose Configuration
+## Using BitlBee (port 6697)
 
-###### Environment Variables
-
-Create a `.env` file:
-
-```env
-UID=1000                        # User ID for file permissions
-GID=1000                        # Group ID for file permissions
-BITLBEE_PORT=6697               # BitlBee TLS port (default: 6697)
-MATRIX_PORT=6698                # matrix2051 TLS port (default: 6698)
-TZ=UTC                          # Timezone
-MATRIX_REGISTRATION_TOKEN=      # Optional: set a fixed Matrix registration token
-                                 # (auto-generated on first run if left empty)
-TELEGRAM_API_ID=                # Optional: Telegram API keys; the Telegram
-TELEGRAM_API_HASH=              # bridge is off until both are set
-```
-
-##### Data Persistence
-
-Data is stored in the `bitlbee-data` named volume, mounted at `/var/lib/bitlbee`.
-
-
-### Kubernetes
-
-```bash
-# Deploy to cluster
-kubectl apply -f k8s/
-
-# Check status
-kubectl get pods -n bitlbee
-
-# Access from within cluster (TLS only)
-# bitlbee.bitlbee.svc.cluster.local:6697 (BitlBee), :6698 (Matrix)
-
-# Port forward for external access
-kubectl port-forward -n bitlbee svc/bitlbee 6697:6697 6698:6698
-```
-
-#### Kubernetes Configuration
-
-##### Data Persistence
-
-Managed by PersistentVolumeClaim (default: 1Gi, configurable in `k8s/pvc.yaml`).
-
-##### Exposing Services
-
-Edit `k8s/ingress.yaml` (uncomment the relevant block) to choose between NodePort and LoadBalancer. Both examples expose ports **6697** (BitlBee) and **6698** (Matrix).
-
-**NodePort** (for bare-metal clusters):
-```yaml
-spec:
-  type: NodePort
-  ports:
-    - name: ircs
-      port: 6697
-      nodePort: 30697  # Choose 30000-32767
-    - name: ircs-matrix
-      port: 6698
-      nodePort: 30698
-```
-
-**LoadBalancer** (for cloud providers):
-```yaml
-spec:
-  type: LoadBalancer
-  ports:
-    - name: ircs
-      port: 6697
-    - name: ircs-matrix
-      port: 6698
-```
-
-##### Resource Limits
-
-Edit `k8s/deployment.yaml`:
-```yaml
-resources:
-  limits:
-    memory: 1Gi    # Increase as needed
-    cpu: 2000m
-  requests:
-    memory: 256Mi
-    cpu: 200m
-```
-
-##### Storage Size
-
-Edit `k8s/pvc.yaml`:
-```yaml
-resources:
-  requests:
-    storage: 5Gi  # Adjust size
-```
-
-##### Timezone Configuration
-
-Edit `k8s/configmap.yaml`:
-```yaml
-data:
-  TZ: "Europe/Rome"  # Change timezone
-```
-
-## Using BitlBee
-
-### First-Time Setup
-
-1. Connect to BitlBee with **SSL/TLS enabled** in your IRC client:
-   ```
-   /server -ssl localhost 6697
-   ```
-   Accept the self-signed certificate (or replace it with your own at
-   `/var/lib/bitlbee/ssl/bitlbee.pem`).
-
-2. Register an account:
-   ```
-   register <password>
-   ```
-
-3. Add a messaging account:
-   ```
-   account add <protocol> <username> <password>
-   account <id> on
-   ```
-
-4. Save configuration:
-   ```
-   save
-   ```
-
-### Example: Discord
+Connect with TLS, accept the certificate, then in the `&bitlbee` channel:
 
 ```
-account add discord your-email@example.com your-password
-account discord on
+register <password>
+account add eionrobb-discord you@example.com <password>
+account eionrobb-discord on
 save
 ```
 
-## Matrix
+`account add <protocol> <username> <password>` works the same way for the
+other protocols. `plugins` lists their names under "Enabled Protocols":
+plugin protocols carry their author's prefix, as in `eionrobb-discord`,
+`eionrobb-msteams`, `googlechat`, `hehoe-whatsmeow` and `mastodon`.
 
-> Looking for `account add matrix`? Matrix is not a BitlBee account here: add a second IRC server on port 6698 instead, as described below.
+## Matrix and the bridges (port 6698)
 
-BitlBee has no maintained Matrix plugin, so Matrix is served by [matrix2051](https://github.com/progval/matrix2051), a Matrix client that acts as an IRC server. It is a **second IRC network** in your client, on port **6698** (TLS), next to BitlBee on 6697. It reaches the container's built-in homeserver (needed for Facebook) and any other homeserver.
-
-matrix2051 logs in with SASL PLAIN. The SASL username is your Matrix ID without the leading `@` (`me:matrix.org`), and the password is your Matrix password. The IRC "real name" (GECOS) can carry the homeserver URL when it can't be discovered.
-
-Limitations:
-
-- **No end-to-end encryption.** Encrypted rooms are unreadable, which on most public homeservers includes direct messages.
-- Rooms without an alias (direct chats, and every bridged Facebook chat) show up as channels named after the room ID, like `!AbCdEf:localhost`. matrix2051 doesn't list them when you connect, only when a message arrives.
-- Anyone who can reach port 6698 can use it to log into any Matrix homeserver (with valid credentials). Only expose it where you would expose BitlBee.
-
-### Example: external Matrix account
-
-In WeeChat (adapt for your client):
+matrix2051 is a Matrix client that acts as an IRC server, so Matrix is a
+second IRC network in your client, not a BitlBee account. It logs in with SASL
+PLAIN: the username is your Matrix ID without the `@` (`me:matrix.org`), the
+password your Matrix password. In WeeChat:
 
 ```
 /server add matrix example.org/6698 -tls
 /set irc.server.matrix.sasl_mechanism plain
 /set irc.server.matrix.sasl_username me:matrix.org
-/set irc.server.matrix.sasl_password <your-matrix-password>
+/set irc.server.matrix.sasl_password <password>
 /connect matrix
 ```
 
-Leave the real name empty; the homeserver is found through `.well-known`. Join rooms with `/join #room:matrix.org`.
+For an account on another homeserver, that is all: the homeserver is found
+through `.well-known`, and `/join #room:matrix.org` joins a room. A matrix.org
+account needs a password; one created with "Sign in with Google/GitHub" has
+none (check at [account.matrix.org](https://account.matrix.org/)).
 
-On matrix.org:
+### Bridges
 
-- You need a password. Accounts created with "Sign in with Google/GitHub/…" have none; check at [account.matrix.org](https://account.matrix.org/).
-- Direct messages and most private rooms are end-to-end encrypted by default, so in practice only public rooms are readable.
+The bridges need an account on the built-in homeserver:
 
-### Example: Facebook Messenger (with 2FA)
+```bash
+docker exec bitlbee matrix-register me 'my-password'
+```
 
-Facebook Messenger is bridged by [mautrix-meta](https://github.com/mautrix/meta) on the container's built-in Matrix homeserver ([tuwunel](https://github.com/matrix-construct/tuwunel)). Both run inside the container; no extra services needed. The homeserver is private: it listens on loopback only and doesn't federate.
+This creates `@me:localhost` and opens a chat with each bridge's bot, which
+matrix2051 shows as `#<network>-me:localhost`. Connect as above with
+`sasl_username me:localhost`, and set the real name to the homeserver's address:
+`/set irc.server.matrix.realname homeserver-url=http://127.0.0.1:6167`. Then
+say `login` (or one of the flows below) in the bot's channel:
 
-1. Create your account on the built-in homeserver (one-time):
-   ```bash
-   docker exec bitlbee matrix-register me 'my-password'
-   ```
-   This also opens a chat with each bridge's bot, for Facebook `@facebookbot:localhost` as the channel `#facebook-me:localhost`.
+| Bridge | Login |
+|---|---|
+| Facebook | `login facebook`: paste the browser's cookies (below) |
+| Instagram | `login instagram` with the cookies of an instagram.com session, or `login android` with username and password |
+| Signal | `login`: the bot sends a QR code, which reaches IRC as `sgnl://linkdevice?…` text. Render it with `qrencode -t ansiutf8 '<text>'` and scan it in Signal under Settings → Linked devices |
+| Slack | `login email` with the code Slack sends, or `login token` with a token (and the `d` cookie, for a browser token) |
+| Telegram | `login phone`: phone number, the code Telegram sends, then your 2FA password if set |
 
-2. Connect to port 6698 as `me:localhost`, with the real name set to the built-in homeserver's address:
-   ```
-   /server add fb example.org/6698 -tls
-   /set irc.server.fb.sasl_mechanism plain
-   /set irc.server.fb.sasl_username me:localhost
-   /set irc.server.fb.sasl_password my-password
-   /set irc.server.fb.realname homeserver-url=http://127.0.0.1:6167
-   /connect fb
-   ```
+To get Facebook's cookies, log into facebook.com in a private window, open the
+browser's devtools on the Network tab, filter for `graphql`, right-click a
+request and choose **Copy as cURL**. Join the command into one line before
+pasting it: most IRC clients send each pasted line as a separate message. Meta
+may ask for a captcha or a password reset on the first login; enabling 2FA
+beforehand helps. The [mautrix documentation](https://docs.mau.fi/bridges/go/)
+covers every login option.
 
-3. In `#facebook-me:localhost`, say `login facebook`. The bridge logs in with your browser's session cookies, not your password:
-   1. Log into facebook.com in a private browser window.
-   2. Open devtools, go to the Network tab and filter for `graphql`.
-   3. Right-click one of the requests, then choose **Copy** → **Copy as cURL**.
-   4. Join the copied command into a single line and paste it to the bot. Most IRC clients send each pasted line as a separate message.
+Telegram requires each client to bring its own API keys: create an application
+at [my.telegram.org/apps](https://my.telegram.org/apps), set
+`TELEGRAM_API_ID` and `TELEGRAM_API_HASH`, and restart. An account registered
+before that gets its Telegram chat by inviting `@telegrambot:localhost` to a
+direct chat.
 
-   See the [mautrix-meta authentication docs](https://docs.mau.fi/bridges/go/meta/authentication.html) for details. Meta may flag the login as suspicious and ask for a captcha, a phone number or a password reset; enabling 2FA beforehand helps.
+Once a bridge is linked, it invites you to a room per chat; accept with
+`/join <channel>`.
 
-Once linked, the bridge invites you to a Matrix room for each Facebook chat. Accept with `/join <channel>` when your client shows the invite. Each chat then appears as a `!…:localhost` channel when a message arrives (see the limitations above).
+### Limitations
 
-### Example: Telegram
+- No end-to-end encryption: encrypted rooms are unreadable, which on most
+  public homeservers includes direct messages.
+- Rooms without an alias, such as direct chats and every bridged chat, appear
+  as channels named after the room ID (`!AbCdEf:localhost`), and only once a
+  message arrives.
+- Anyone who reaches port 6698 can log into any Matrix homeserver with valid
+  credentials. Expose it only where you would expose BitlBee.
 
-Telegram is bridged by [mautrix-telegram](https://github.com/mautrix/telegram) on the same built-in homeserver. Telegram requires every client to bring its own API keys:
+## Upgrading
 
-1. Log in at [my.telegram.org/apps](https://my.telegram.org/apps) and create an application. Any name works.
-2. Put its `api_id` and `api_hash` in `.env` (or the container's environment) and restart the container:
-   ```env
-   TELEGRAM_API_ID=your-api-id
-   TELEGRAM_API_HASH=your-api-hash
-   ```
-   Without both, the bridge stays off and the log says so.
-3. Create your Matrix account and connect to port 6698 as in steps 1 and 2 of the Facebook example. An account created before the keys were set gets its Telegram chat from `matrix-register` run again with a new user, or by inviting `@telegrambot:localhost` to a direct chat.
-4. In `#telegram-me:localhost`, say `login phone` and follow the bot: it asks for your phone number, the code Telegram sends, and your 2FA password if you have one.
+**To 6.0.0: Telegram moved to port 6698.** Up to 5.x, Telegram was a BitlBee
+account through tdlib-purple, archived upstream in 2024. It is now a mautrix
+bridge. Delete the old account (`account list`, `account <id> del`, `save` in
+`&bitlbee`), then set up the bridge as above.
 
-### Example: Instagram, Signal and Slack
+**From 4.x: conduwuit became tuwunel.** The first start on an old volume
+copies the homeserver database to
+`/var/lib/bitlbee/conduwuit/db.conduwuit-0.4.6-backup`, then migrates it in
+place, keeping accounts, rooms and bridges. The migration is one-way: to go
+back, stop the container and restore the copy. Delete the copy once everything
+works. Paths keep the `conduwuit` name, as upstream recommends.
 
-Each has its own bridge on the built-in homeserver, and `matrix-register` opens a chat with each bot: `#instagram-me:localhost`, `#signal-me:localhost` and `#slack-me:localhost`. Connect to port 6698 as in the Facebook example, then in the chat:
+## Versioning
 
-- **Instagram**: `login instagram` logs in with the cookies of an instagram.com session, as for Facebook. `login android` takes your username and password instead.
-- **Signal**: `login`. The bridge links as a secondary device. It sends a QR code, which reaches IRC as its text, a `sgnl://linkdevice?…` link. Turn that into a QR code on your computer, for example with `qrencode -t ansiutf8 'sgnl://linkdevice?…'`, then scan it in Signal under **Settings → Linked devices**.
-- **Slack**: `login email` signs in with your Slack email address and the code Slack sends. `login token` takes a token (and the `d` cookie, for a token from a browser session).
+The image has its own SemVer version, with BitlBee's as build metadata: tag
+`v6.0.0+up3.6` publishes `mbologna/bitlbee:6.0.0`, `6.0` and `latest`.
+Releases follow the Conventional Commits: `feat` a minor, `fix` a patch, a
+breaking change a major. Dependency and CVE rebuilds ship as patches, and a new
+BitlBee version as a minor or major. See the
+[versioning standard](https://github.com/mbologna/.github/blob/main/VERSIONING.md).
+Releases first tagged `v3.6.0` to `v3.6.18` are now `v1.0.0+up3.6` to
+`v1.1.14+up3.6`.
 
-See the [mautrix documentation](https://docs.mau.fi/bridges/go/) for each bridge's login options.
+Component versions are image labels:
 
-`matrix-register` reads the registration token from the container. The token is also printed in the logs on first start, or can be fixed with `MATRIX_REGISTRATION_TOKEN` in `.env`.
+```bash
+docker inspect -f '{{json .Config.Labels}}' mbologna/bitlbee:<tag>
+```
+
+Components without release tags (matrix2051 and the EionRobb plugins) are built
+from a commit pinned in the [`Dockerfile`](Dockerfile); Renovate proposes each
+new upstream commit as a pull request.
 
 ## Why not an existing tool
 
