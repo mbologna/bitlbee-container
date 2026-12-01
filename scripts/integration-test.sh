@@ -38,6 +38,7 @@ docker run -d --name bitlbee-test \
   -p 6698:6698 \
   -e UID=1000 -e GID=1000 \
   -e MATRIX_REGISTRATION_TOKEN=ci-test-token \
+  -e TZ=Europe/Rome \
   -e TELEGRAM_API_ID=12345 -e TELEGRAM_API_HASH=ci-test-hash \
   "$IMAGE"
 
@@ -61,6 +62,14 @@ if ! docker exec bitlbee-test grep -q 'registration_token = "ci-test-token"' \
   docker logs bitlbee-test; docker rm -f -v bitlbee-test; exit 1
 fi
 echo "MATRIX_REGISTRATION_TOKEN applied"
+
+# The services must see the container's environment too (S6_KEEP_ENV)
+if ! docker exec -u 1000 bitlbee-test sh -c \
+    'tr "\0" "\n" < /proc/$(pgrep -x bitlbee)/environ | grep -qx TZ=Europe/Rome'; then
+  echo "FAIL: TZ did not reach the bitlbee service"
+  docker logs bitlbee-test; docker rm -f -v bitlbee-test; exit 1
+fi
+echo "TZ reaches the services"
 
 timeout 10s docker exec bitlbee-test nc -zv localhost 6697 || exit 1
 echo "IRC TLS port 6697 OK"

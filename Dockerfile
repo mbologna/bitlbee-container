@@ -348,6 +348,9 @@ FROM debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
+# s6-overlay clears the environment for services by default: keep it, so
+# they see TZ and the other variables the container was started with
+ENV S6_KEEP_ENV=1
 
 # Install runtime dependencies with cache mount, after applying the
 # distribution's security fixes published since the base image was built
