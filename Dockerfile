@@ -54,10 +54,6 @@ ARG PURPLE_GOOGLECHAT_VERSION=e268cb31cfe1ca1418eaa67030cb58a951365711
 ARG BITLBEE_MASTODON_VERSION=v1.4.5
 # renovate: datasource=github-releases depName=hoehermann/purple-gowhatsapp
 ARG PURPLE_WHATSMEOW_VERSION=v1.27.0
-# purple-whatsmeow builds against whatsmeow "latest", whose Blocklist API has since
-# changed. Pin the library to the version v1.26.0 was released with (its committed
-# go.mod). Bump together with PURPLE_WHATSMEOW_VERSION.
-ARG WHATSMEOW_VERSION=v0.0.0-20260909164725-b25a56d63729
 
 ############################
 # build-base stage
@@ -219,14 +215,18 @@ RUN fetch-commit purple-googlechat https://github.com/EionRobb/purple-googlechat
 FROM build-base AS whatsmeow
 
 ARG PURPLE_WHATSMEOW_VERSION
-ARG WHATSMEOW_VERSION
 RUN git clone -q --depth=1 --single-branch --recurse-submodules --shallow-submodules \
       --branch "${PURPLE_WHATSMEOW_VERSION}" https://github.com/hoehermann/purple-gowhatsapp.git purple-whatsmeow
 
-# Pin whatsmeow (see WHATSMEOW_VERSION). Guarded so a changed go.mod.in fails the build.
-RUN grep -q '^\s*go.mau.fi/whatsmeow latest$' purple-whatsmeow/go.mod.in && \
-    sed -i "s|^\(\s*go.mau.fi/whatsmeow\) latest$|\1 ${WHATSMEOW_VERSION}|" purple-whatsmeow/go.mod.in && \
-    grep -q "go.mau.fi/whatsmeow ${WHATSMEOW_VERSION}" purple-whatsmeow/go.mod.in
+# The build asks for whatsmeow "latest", whose API moves ahead of the plugin.
+# Use the version the release was made with instead, from its committed go.mod.
+# Guarded so a changed go.mod or go.mod.in fails the build.
+RUN whatsmeow=$(awk '$1 == "go.mau.fi/whatsmeow" && $2 ~ /^v/ { print $2 }' purple-whatsmeow/go.mod) && \
+    [ -n "${whatsmeow}" ] && \
+    grep -q '^\s*go.mau.fi/whatsmeow latest$' purple-whatsmeow/go.mod.in && \
+    sed -i "s|^\(\s*go.mau.fi/whatsmeow\) latest$|\1 ${whatsmeow}|" purple-whatsmeow/go.mod.in && \
+    grep -q "go.mau.fi/whatsmeow ${whatsmeow}" purple-whatsmeow/go.mod.in && \
+    echo "whatsmeow ${whatsmeow}"
 
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/root/go/pkg/mod \
