@@ -151,6 +151,9 @@ RUN grep -q '^      :inet6,$' lib/irc_server.ex && \
 ############################
 FROM build-base AS bitlbee
 
+# Inherited from build-base; repeated for hadolint, which doesn't follow FROM
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
 ARG BITLBEE_VERSION
 ARG BITLBEE_SHA256
 RUN curl -fsSL --retry 3 -o bitlbee.tar.gz "https://get.bitlbee.org/src/bitlbee-${BITLBEE_VERSION}.tar.gz" && \
@@ -241,6 +244,9 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # for tuwunel, which publishes no checksum file, the SHA-256 GitHub records
 # for the release asset (release API).
 FROM build-base AS downloads
+
+# Inherited from build-base; repeated for hadolint, which doesn't follow FROM
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 ARG TARGETARCH
 WORKDIR /build/dl
