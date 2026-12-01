@@ -151,6 +151,9 @@ RUN grep -q '^      :inet6,$' lib/irc_server.ex && \
 ############################
 FROM build-base AS bitlbee
 
+# Inherited from build-base; repeated for hadolint, which doesn't follow FROM
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
+
 ARG BITLBEE_VERSION
 ARG BITLBEE_SHA256
 RUN curl -fsSL --retry 3 -o bitlbee.tar.gz "https://get.bitlbee.org/src/bitlbee-${BITLBEE_VERSION}.tar.gz" && \
@@ -241,6 +244,9 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 # for tuwunel, which publishes no checksum file, the SHA-256 GitHub records
 # for the release asset (release API).
 FROM build-base AS downloads
+
+# Inherited from build-base; repeated for hadolint, which doesn't follow FROM
+SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 ARG TARGETARCH
 WORKDIR /build/dl
@@ -342,6 +348,9 @@ FROM debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
+# s6-overlay clears the environment for services by default: keep it, so
+# they see TZ and the other variables the container was started with
+ENV S6_KEEP_ENV=1
 
 # Install runtime dependencies with cache mount, after applying the
 # distribution's security fixes published since the base image was built

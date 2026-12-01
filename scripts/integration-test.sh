@@ -17,7 +17,7 @@ wait_healthy() {
     if [ "$running" != "true" ]; then
       echo "Container stopped unexpectedly"
       docker logs "$name"
-      docker rm "$name" || true
+      docker rm -v "$name" || true
       exit 1
     fi
     if [ "$status" = "healthy" ]; then
@@ -29,7 +29,7 @@ wait_healthy() {
   done
   echo "Container failed to become healthy"
   docker logs "$name"
-  docker rm "$name" || true
+  docker rm -v "$name" || true
   exit 1
 }
 
@@ -38,6 +38,7 @@ docker run -d --name bitlbee-test \
   -p 6698:6698 \
   -e UID=1000 -e GID=1000 \
   -e MATRIX_REGISTRATION_TOKEN=ci-test-token \
+  -e TZ=Europe/Rome \
   -e TELEGRAM_API_ID=12345 -e TELEGRAM_API_HASH=ci-test-hash \
   "$IMAGE"
 
@@ -49,7 +50,7 @@ wait_healthy bitlbee-test
 init_logs=$(docker logs bitlbee-test 2>&1)
 if ! grep -q '10-init.sh exited 0' <<<"$init_logs"; then
   echo "FAIL: first-run init did not succeed"
-  docker logs bitlbee-test; docker rm -f bitlbee-test; exit 1
+  docker logs bitlbee-test; docker rm -f -v bitlbee-test; exit 1
 fi
 echo "First-run init OK"
 
@@ -58,9 +59,17 @@ echo "First-run init OK"
 if ! docker exec bitlbee-test grep -q 'registration_token = "ci-test-token"' \
     /var/lib/bitlbee/conduwuit/conduwuit.toml; then
   echo "FAIL: MATRIX_REGISTRATION_TOKEN was not applied"
-  docker logs bitlbee-test; docker rm -f bitlbee-test; exit 1
+  docker logs bitlbee-test; docker rm -f -v bitlbee-test; exit 1
 fi
 echo "MATRIX_REGISTRATION_TOKEN applied"
+
+# The services must see the container's environment too (S6_KEEP_ENV)
+if ! docker exec -u 1000 bitlbee-test sh -c \
+    'tr "\0" "\n" < /proc/$(pgrep -x bitlbee)/environ | grep -qx TZ=Europe/Rome'; then
+  echo "FAIL: TZ did not reach the bitlbee service"
+  docker logs bitlbee-test; docker rm -f -v bitlbee-test; exit 1
+fi
+echo "TZ reaches the services"
 
 timeout 10s docker exec bitlbee-test nc -zv localhost 6697 || exit 1
 echo "IRC TLS port 6697 OK"
@@ -74,12 +83,12 @@ BITLBEE_PLUGINS="mastodon.so"
 
 for plugin in $PURPLE_PLUGINS; do
   docker exec bitlbee-test test -f "${PURPLE_DIR}/${plugin}" \
-    || { echo "FAIL: missing purple plugin ${plugin}"; docker logs bitlbee-test; docker rm -f bitlbee-test; exit 1; }
+    || { echo "FAIL: missing purple plugin ${plugin}"; docker logs bitlbee-test; docker rm -f -v bitlbee-test; exit 1; }
   echo "  ok ${plugin}"
 done
 for plugin in $BITLBEE_PLUGINS; do
   docker exec bitlbee-test test -f "${BITLBEE_PLUGIN_DIR}/${plugin}" \
-    || { echo "FAIL: missing bitlbee plugin ${plugin}"; docker logs bitlbee-test; docker rm -f bitlbee-test; exit 1; }
+    || { echo "FAIL: missing bitlbee plugin ${plugin}"; docker logs bitlbee-test; docker rm -f -v bitlbee-test; exit 1; }
   echo "  ok ${plugin}"
 done
 echo "All plugin files present"
@@ -124,12 +133,12 @@ echo "IRC TLS port 6698 OK"
 # matrix2051's plaintext port must only be reachable on loopback
 if docker exec bitlbee-test sh -c 'nc -z "$(hostname -i | cut -d" " -f1)" 2051'; then
   echo "FAIL: matrix2051 plaintext port 2051 is reachable outside loopback"
-  docker logs bitlbee-test; docker rm -f bitlbee-test; exit 1
+  docker logs bitlbee-test; docker rm -f -v bitlbee-test; exit 1
 fi
 echo "matrix2051 plaintext port is loopback-only"
 
 docker exec bitlbee-test matrix-register ci ci-pass \
-  || { echo "FAIL: matrix-register"; docker logs bitlbee-test; docker rm -f bitlbee-test; exit 1; }
+  || { echo "FAIL: matrix-register"; docker logs bitlbee-test; docker rm -f -v bitlbee-test; exit 1; }
 
 # SASL login as @ci:localhost on the built-in homeserver, then wait for each
 # bridge chat created by matrix-register to be listed with its bridge bot in
@@ -183,7 +192,7 @@ if not ok:
 PYEOF2
 echo "Matrix over IRC/TLS check OK"
 
-docker stop bitlbee-test && docker rm bitlbee-test
+docker stop bitlbee-test && docker rm -v bitlbee-test
 
 echo "=== Restricted-capability run (mirrors k8s/deployment.yaml securityContext) ==="
 # k8s/deployment.yaml starts the container as root (s6-overlay needs this at
@@ -204,7 +213,7 @@ echo "IRC TLS port 6697 OK under restricted capabilities"
 timeout 10s docker exec bitlbee-test-restricted nc -zv localhost 6698 || exit 1
 echo "IRC TLS port 6698 OK under restricted capabilities"
 
-docker stop bitlbee-test-restricted && docker rm bitlbee-test-restricted
+docker stop bitlbee-test-restricted && docker rm -v bitlbee-test-restricted
 
 echo "=== Unprivileged run (mirrors docker-compose.yml) ==="
 # The whole container runs as uid 1000 with no capabilities, so s6-overlay
@@ -223,4 +232,4 @@ echo "IRC TLS port 6697 OK as uid 1000"
 timeout 10s docker exec bitlbee-test-user nc -zv localhost 6698 || exit 1
 echo "IRC TLS port 6698 OK as uid 1000"
 
-docker stop bitlbee-test-user && docker rm bitlbee-test-user
+docker stop bitlbee-test-user && docker rm -v bitlbee-test-user
