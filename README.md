@@ -17,9 +17,10 @@ stunnel terminates TLS; BitlBee and matrix2051 listen on loopback only. Each
 service runs as its own user and keeps its data in a directory only that user
 can open, so a compromised plugin or bridge can't read the others' sessions,
 keys or databases. s6-overlay supervises them from PID 1, as root with only
-the `SETUID`, `SETGID`, `KILL`, `CHOWN` and `DAC_READ_SEARCH` capabilities. No
-file in the image is setuid or setgid, and downloaded binaries are checked
-against their published checksums at build time.
+the `SETUID`, `SETGID`, `KILL`, `CHOWN` and `DAC_READ_SEARCH` capabilities. The
+root filesystem can be read-only, leaving only the volume, `/run` and `/tmp`
+writable. No file in the image is setuid or setgid, and downloaded binaries
+are checked against their published checksums at build time.
 
 ## Protocols
 
@@ -52,6 +53,7 @@ docker run -d --name bitlbee \
   --cap-drop=ALL --cap-add=SETUID --cap-add=SETGID --cap-add=KILL \
   --cap-add=CHOWN --cap-add=DAC_READ_SEARCH \
   --security-opt no-new-privileges:true \
+  --read-only --tmpfs /run:exec --tmpfs /tmp \
   -p 6697:6697 -p 6698:6698 \
   -v bitlbee-data:/var/lib/bitlbee \
   mbologna/bitlbee:latest
@@ -59,12 +61,14 @@ docker run -d --name bitlbee \
 
 Docker Compose: copy [`.env.example`](.env.example) to `.env`, adjust it, and
 run `docker compose up -d`. [`docker-compose.yml`](docker-compose.yml) uses the
-same capabilities.
+same capabilities and read-only root filesystem.
 
 On a platform that refuses root containers (OpenShift, a `runAsNonRoot`
 policy), start it as uid 1000 (`--user 1000:1000`) with no capabilities: every
-service then runs as that user, without the isolation. A volume belongs to the
-mode it was created in.
+service then runs as that user, without the isolation. With a read-only root
+filesystem, give it a `/run` that uid 1000 owns
+(`--tmpfs /run:exec,uid=1000,gid=1000`). A volume belongs to the mode it was
+created in.
 
 Kubernetes: `kubectl apply -k k8s/` creates the `bitlbee` namespace, a 1Gi
 PersistentVolumeClaim, the Deployment and a ClusterIP Service. Settings live in

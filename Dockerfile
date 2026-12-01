@@ -90,6 +90,15 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     # Utilities (jq reads the release digest the tuwunel download is checked against)
     curl ca-certificates golang gettext zstd jq
 
+# Every download in the stages built on this one retries any failure, HTTP
+# errors included: GitHub's release downloads fail now and then with an HTTP
+# 618, which curl's plain --retry doesn't retry.
+COPY <<'EOF' /root/.curlrc
+retry = 5
+retry-all-errors
+retry-delay = 10
+EOF
+
 # fetch-commit DIR URL SHA checks out one pinned commit (git clone --branch
 # takes no SHA). A pinned SHA that vanished (upstream force-push) fails here.
 COPY --chmod=755 <<'EOF' /usr/local/bin/fetch-commit
@@ -151,7 +160,7 @@ SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 
 ARG BITLBEE_VERSION
 ARG BITLBEE_SHA256
-RUN curl -fsSL --retry 3 -o bitlbee.tar.gz "https://get.bitlbee.org/src/bitlbee-${BITLBEE_VERSION}.tar.gz" && \
+RUN curl -fsSL -o bitlbee.tar.gz "https://get.bitlbee.org/src/bitlbee-${BITLBEE_VERSION}.tar.gz" && \
     echo "${BITLBEE_SHA256}  bitlbee.tar.gz" | sha256sum -c - && \
     tar xf bitlbee.tar.gz
 
@@ -259,8 +268,8 @@ COPY --chmod=755 <<'EOF' /usr/local/bin/fetch-mautrix
 set -e
 url="https://github.com/mautrix/$1/releases/download/v$2"
 asset="$3-$4"
-curl -fsSL --retry 3 -o "${asset}" "${url}/${asset}"
-curl -fsSL --retry 3 -o "${asset}.sha256sums" "${url}/sha256sums.txt"
+curl -fsSL -o "${asset}" "${url}/${asset}"
+curl -fsSL -o "${asset}.sha256sums" "${url}/sha256sums.txt"
 grep -E "  ${asset}\$" "${asset}.sha256sums" | sha256sum -c -
 install -m 0755 "${asset}" "/out/usr/local/bin/$3"
 EOF
@@ -272,9 +281,9 @@ RUN case "${TARGETARCH}" in \
       *) echo "Unsupported arch: ${TARGETARCH}"; exit 1 ;; \
     esac && \
     tuwunel_asset="v${TUWUNEL_VERSION}-release-default-${TUWUNEL_ARCH}-linux-gnu-tuwunel.zst" && \
-    curl -fsSL --retry 3 -o "${tuwunel_asset}" \
+    curl -fsSL -o "${tuwunel_asset}" \
       "https://github.com/matrix-construct/tuwunel/releases/download/v${TUWUNEL_VERSION}/${tuwunel_asset}" && \
-    tuwunel_sha256=$(curl -fsSL --retry 3 -H "Accept: application/vnd.github+json" \
+    tuwunel_sha256=$(curl -fsSL -H "Accept: application/vnd.github+json" \
         "https://api.github.com/repos/matrix-construct/tuwunel/releases/tags/v${TUWUNEL_VERSION}" \
       | jq -er --arg name "${tuwunel_asset}" \
           '.assets[] | select(.name == $name) | .digest | select(startswith("sha256:")) | ltrimstr("sha256:")') && \
@@ -313,8 +322,8 @@ RUN case "${TARGETARCH}" in \
     mkdir /out && \
     for f in s6-overlay-noarch.tar.xz "s6-overlay-${S6_ARCH}.tar.xz"; do \
       url="https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/${f}" && \
-      curl -fsSL --retry 3 -o "${f}" "${url}" && \
-      curl -fsSL --retry 3 -o "${f}.sha256" "${url}.sha256" && \
+      curl -fsSL -o "${f}" "${url}" && \
+      curl -fsSL -o "${f}.sha256" "${url}.sha256" && \
       sha256sum -c "${f}.sha256" && \
       tar -C /out -Jxpf "${f}" || exit 1; \
     done
@@ -350,6 +359,9 @@ ENV DEBIAN_FRONTEND=noninteractive
 # s6-overlay clears the environment for services by default: keep it, so
 # they see TZ and the other variables the container was started with
 ENV S6_KEEP_ENV=1
+# The root filesystem may be mounted read-only (compose and k8s do): s6-overlay
+# then works in /run only, which must be a writable tmpfs
+ENV S6_READ_ONLY_ROOT=1
 
 # Install runtime dependencies with cache mount, after applying the
 # distribution's security fixes published since the base image was built
@@ -366,7 +378,7 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       libwebp7 libolm3 libqrencode4 \
       libpng16-16 libgdk-pixbuf-2.0-0 \
       libstdc++6 zlib1g ca-certificates \
-      # curl + jq: used by entrypoint bootstrap (Matrix API calls)
+      # curl + jq: matrix-register (Matrix API calls)
       curl jq \
       # stunnel4 + openssl: TLS termination in front of BitlBee's loopback-only plaintext socket
       stunnel4 openssl \

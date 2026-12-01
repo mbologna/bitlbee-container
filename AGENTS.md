@@ -17,3 +17,34 @@ SemVer with BitlBee's version as build metadata: `vX.Y.Z+up<BITLBEE_VERSION>`, e
 - Renovate doesn't track BitlBee, so `ARG BITLBEE_VERSION` is bumped by hand. Commit an
   upstream patch as `chore(deps):`, a minor as `feat(deps):` and a major (or anything that
   breaks users) as `feat(deps)!:`, so the release bumps by the upstream's impact.
+
+## Services and isolation
+
+Each service runs as its own user and owns one 0700 directory in `/var/lib/bitlbee`;
+s6-overlay is PID 1 as root with only `SETUID`, `SETGID`, `KILL`, `CHOWN` and
+`DAC_READ_SEARCH`, and the root filesystem is read-only in compose, k8s and the
+locked-down test run. Keep it that way when adding or changing a service:
+
+- **User**: append it to the `for name in ...` list in the `Dockerfile` (appending keeps
+  the other uids stable).
+- **Directory**: `own USER DIR` in `entrypoint.sh`. Root has no `DAC_OVERRIDE`: write
+  inside a service's directory as its user (`write_as`, `run-as`). Root writes only the
+  volume root and `appservices/`.
+- **Run script**: `exec run-as USER ...` in `s6-overlay/s6-rc.d/<service>/run`, plus
+  `type`, `dependencies.d/` and an entry in `user/contents.d/`.
+- **Writes**: only to its directory, `/run` and `/tmp`; anything else fails on the
+  read-only root.
+- **Tests**: add the process and its user to the user check in
+  `scripts/integration-test.sh` (`ps` cuts names to 15 characters).
+
+A mautrix bridge also needs a version `ARG` with its `# renovate:` comment, a
+`fetch-mautrix` line in the `downloads` stage and a label in the `Dockerfile`; its user,
+directory and binary share one name (`mautrix-<network>`), passed to
+`setup_bridge NETWORK PORT BINARY` in `entrypoint.sh` and to `run-bridge` in its run
+script; and its network goes in the integration test's `BRIDGES`.
+
+## Compatibility
+
+There is none to keep: change layouts, paths and names outright, with no migration code
+and no upgrade notes in the README. Say what breaks in the commit's `BREAKING CHANGE:`
+footer, which feeds the release notes.

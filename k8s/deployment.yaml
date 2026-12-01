@@ -52,6 +52,12 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /var/lib/bitlbee
+            # The root filesystem is read-only: s6-overlay keeps its state in
+            # /run, and services write temporary files to /tmp
+            - name: run
+              mountPath: /run
+            - name: tmp
+              mountPath: /tmp
 
           resources:
             limits:
@@ -91,7 +97,7 @@ spec:
 
           securityContext:
             allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: false
+            readOnlyRootFilesystem: true
             capabilities:
               drop:
                 - ALL
@@ -112,3 +118,11 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: bitlbee-data
+        - name: run
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 64Mi

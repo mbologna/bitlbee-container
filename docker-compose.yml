@@ -54,6 +54,13 @@ services:
     security_opt:
       - no-new-privileges:true
 
+    # Nothing in the image can be changed: services write only to the volume,
+    # /tmp, and /run, where s6-overlay keeps its state (exec: it runs from there)
+    read_only: true
+    tmpfs:
+      - /run:exec
+      - /tmp
+
     # s6-overlay starts as root and runs each service as its own user: it
     # needs to switch users (SETUID, SETGID), signal them (KILL), give each
     # its directory (CHOWN) and read the bridges' registrations
