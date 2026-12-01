@@ -36,7 +36,6 @@ wait_healthy() {
 docker run -d --name bitlbee-test \
   -p 6697:6697 \
   -p 6698:6698 \
-  -e UID=1000 -e GID=1000 \
   -e MATRIX_REGISTRATION_TOKEN=ci-test-token \
   -e TZ=Europe/Rome \
   -e TELEGRAM_API_ID=12345 -e TELEGRAM_API_HASH=ci-test-hash \
@@ -57,7 +56,7 @@ echo "First-run init OK"
 # MATRIX_REGISTRATION_TOKEN must reach the entrypoint (s6-overlay hides the
 # container's environment from scripts not run through with-contenv).
 if ! docker exec bitlbee-test grep -q 'registration_token = "ci-test-token"' \
-    /var/lib/bitlbee/conduwuit/conduwuit.toml; then
+    /var/lib/bitlbee/tuwunel/tuwunel.toml; then
   echo "FAIL: MATRIX_REGISTRATION_TOKEN was not applied"
   docker logs bitlbee-test; docker rm -f -v bitlbee-test; exit 1
 fi
@@ -70,6 +69,35 @@ if ! docker exec -u 1000 bitlbee-test sh -c \
   docker logs bitlbee-test; docker rm -f -v bitlbee-test; exit 1
 fi
 echo "TZ reaches the services"
+
+echo "=== Verifying privilege separation ==="
+fail() { echo "FAIL: $1"; docker logs bitlbee-test; docker rm -f -v bitlbee-test; exit 1; }
+
+# No setuid or setgid file in the image
+setid=$(docker exec bitlbee-test find / -xdev -type f -perm /6000)
+[ -z "$setid" ] || fail "setuid/setgid files: ${setid}"
+echo "  ok no setuid/setgid files"
+
+# Each service runs as its own user (ps names are cut to 15 characters)
+for pair in bitlbee:bitlbee tuwunel:tuwunel stunnel4:stunnel beam.smp:matrix2051 \
+    mautrix-meta:mautrix-meta mautrix-instagr:mautrix-instagram \
+    mautrix-signal:mautrix-signal mautrix-slack:mautrix-slack \
+    mautrix-telegra:mautrix-telegram; do
+  users=$(docker exec bitlbee-test ps -o user:20= -C "${pair%%:*}" | sort -u | tr -d ' ')
+  [ "$users" = "${pair#*:}" ] || fail "${pair%%:*} runs as '${users}', not ${pair#*:}"
+done
+echo "  ok each service runs as its own user"
+
+# ...and can't read another's data
+for probe in bitlbee:mautrix-meta/config.yaml mautrix-meta:ssl/bitlbee.pem \
+    mautrix-slack:tuwunel/tuwunel.toml bitlbee:appservices/facebook.yaml \
+    stunnel:bitlbee; do
+  if docker exec -u "${probe%%:*}" bitlbee-test cat "/var/lib/bitlbee/${probe#*:}" >/dev/null 2>&1 \
+      || docker exec -u "${probe%%:*}" bitlbee-test ls "/var/lib/bitlbee/${probe#*:}/" >/dev/null 2>&1; then
+    fail "${probe%%:*} can read /var/lib/bitlbee/${probe#*:}"
+  fi
+done
+echo "  ok no service reads another's data"
 
 timeout 10s docker exec bitlbee-test nc -zv localhost 6697 || exit 1
 echo "IRC TLS port 6697 OK"
@@ -194,34 +222,34 @@ echo "Matrix over IRC/TLS check OK"
 
 docker stop bitlbee-test && docker rm -v bitlbee-test
 
-echo "=== Restricted-capability run (mirrors k8s/deployment.yaml securityContext) ==="
-# k8s/deployment.yaml starts the container as root (s6-overlay needs this at
-# startup) with capabilities dropped to just SETUID+SETGID (needed by
-# s6-applyuidgid to drop each service to uid 1000). This run reproduces that
-# exact profile so a regression here — e.g. a future s6-rc service needing a
-# capability we don't grant — fails CI instead of only showing up at deploy
-# time (see https://github.com/mbologna/bitlbee-container/pull/88).
-docker run -d --name bitlbee-test-restricted \
-  --cap-drop=ALL --cap-add=SETUID --cap-add=SETGID \
-  -e MATRIX_REGISTRATION_TOKEN=ci-test-token-restricted \
+echo "=== Locked-down run (mirrors docker-compose.yml and k8s/deployment.yaml) ==="
+# Root, with only the capabilities s6-overlay and the entrypoint need to run
+# each service as its own user, and no privilege gain. A service or setup
+# step needing one more capability fails here instead of at deploy time.
+docker run -d --name bitlbee-test-locked \
+  --cap-drop=ALL --cap-add=SETUID --cap-add=SETGID --cap-add=KILL \
+  --cap-add=CHOWN --cap-add=DAC_READ_SEARCH \
+  --security-opt no-new-privileges:true \
+  -e MATRIX_REGISTRATION_TOKEN=ci-test-token-locked \
   "$IMAGE"
 
-wait_healthy bitlbee-test-restricted
+wait_healthy bitlbee-test-locked
 
-timeout 10s docker exec bitlbee-test-restricted nc -zv localhost 6697 || exit 1
-echo "IRC TLS port 6697 OK under restricted capabilities"
-timeout 10s docker exec bitlbee-test-restricted nc -zv localhost 6698 || exit 1
-echo "IRC TLS port 6698 OK under restricted capabilities"
+timeout 10s docker exec bitlbee-test-locked nc -zv localhost 6697 || exit 1
+echo "IRC TLS port 6697 OK locked down"
+timeout 10s docker exec bitlbee-test-locked nc -zv localhost 6698 || exit 1
+echo "IRC TLS port 6698 OK locked down"
+docker exec bitlbee-test-locked matrix-register ci ci-pass >/dev/null \
+  || { echo "FAIL: matrix-register locked down"; docker logs bitlbee-test-locked; docker rm -f -v bitlbee-test-locked; exit 1; }
+echo "matrix-register OK locked down"
 
-docker stop bitlbee-test-restricted && docker rm -v bitlbee-test-restricted
+docker stop bitlbee-test-locked && docker rm -v bitlbee-test-locked
 
-echo "=== Unprivileged run (mirrors docker-compose.yml) ==="
-# The whole container runs as uid 1000 with no capabilities, so s6-overlay
-# starts each service as that user instead of dropping to it, in a /run the
-# user owns.
+echo "=== Non-root run (docker run --user 1000:1000) ==="
+# Every service runs as uid 1000, in the /run and /var/lib/bitlbee the image
+# gives it: no isolation, for platforms that refuse root.
 docker run -d --name bitlbee-test-user \
   --user 1000:1000 --cap-drop=ALL --security-opt no-new-privileges:true \
-  --tmpfs /run:exec,mode=0755,uid=1000,gid=1000 \
   -e MATRIX_REGISTRATION_TOKEN=ci-test-token-user \
   "$IMAGE"
 

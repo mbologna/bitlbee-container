@@ -1,2 +1,3 @@
 #!/bin/sh
-exec as-bitlbee /usr/local/sbin/bitlbee -F -n -v -i 127.0.0.1
+exec run-as bitlbee /usr/local/sbin/bitlbee -F -n -v -i 127.0.0.1 \
+  -d /var/lib/bitlbee/bitlbee -P /var/lib/bitlbee/bitlbee/bitlbee.pid

@@ -1,0 +1,13 @@
+#!/bin/sh
+# run-as USER CMD [ARG...] — run CMD as USER
+#
+# Started as root (the default), s6-overlay runs each service as its own
+# user, so a compromised service can't read the others' data. Started as
+# another user (docker run --user), every service runs as that user:
+# switching users needs root, so CMD just runs.
+user="$1"
+shift
+if [ "$(id -u)" = 0 ]; then
+    exec /command/s6-setuidgid "${user}" "$@"
+fi
+exec "$@"

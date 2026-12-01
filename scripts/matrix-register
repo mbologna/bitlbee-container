@@ -4,7 +4,7 @@
 # Usage: matrix-register <username> <password> [homeserver-url]
 #
 # Registers @<username>:localhost using the registration token from
-# conduwuit.toml, then opens a direct chat with each bridge's bot
+# tuwunel.toml, then opens a direct chat with each bridge's bot
 # (@facebookbot:localhost, ...). matrix2051 shows each chat as the IRC channel
 # #<network>-<username>:localhost, which is where you send "login" to link
 # that network's account.
@@ -12,9 +12,13 @@
 # Run it inside the container:
 #   docker exec bitlbee matrix-register me 'my-password'
 
+# The homeserver config and the registrations belong to tuwunel's user:
+# docker exec runs this as root, so switch to it.
+[ "$(id -u)" = 0 ] && exec /command/s6-setuidgid tuwunel "$0" "$@"
+
 set -euo pipefail
 
-CONDUWUIT_TOML="/var/lib/bitlbee/conduwuit/conduwuit.toml"
+TUWUNEL_TOML="/var/lib/bitlbee/tuwunel/tuwunel.toml"
 # One registration per bridge, named after its network (see entrypoint.sh)
 APPSERVICE_DIR="/var/lib/bitlbee/appservices"
 
@@ -27,7 +31,7 @@ user="$1"
 pass="$2"
 base="${3:-http://127.0.0.1:6167}"
 
-reg_token=$(grep 'registration_token' "${CONDUWUIT_TOML}" | sed 's/.*= *"\(.*\)"/\1/')
+reg_token=$(grep 'registration_token' "${TUWUNEL_TOML}" | sed 's/.*= *"\(.*\)"/\1/')
 
 # Registration is a two-step user-interactive auth: the first request returns a
 # session id, the second completes it with the registration token. The session

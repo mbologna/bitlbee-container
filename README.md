@@ -13,12 +13,13 @@ It listens on two ports, both IRC over TLS:
 - **6698**: [matrix2051](https://github.com/progval/matrix2051), a second IRC
   network for Matrix and the bridged networks.
 
-stunnel terminates TLS; BitlBee and matrix2051 listen on loopback only. Every
-service runs as uid 1000, supervised by s6-overlay. Downloaded binaries are
-checked against their published checksums at build time.
-
-> Renamed on 2026-11-11 from `docker-bitlbee`: pull `mbologna/bitlbee` or
-> `ghcr.io/mbologna/bitlbee`. Images exist from 5.1.0 on.
+stunnel terminates TLS; BitlBee and matrix2051 listen on loopback only. Each
+service runs as its own user and keeps its data in a directory only that user
+can open, so a compromised plugin or bridge can't read the others' sessions,
+keys or databases. s6-overlay supervises them from PID 1, as root with only
+the `SETUID`, `SETGID`, `KILL`, `CHOWN` and `DAC_READ_SEARCH` capabilities. No
+file in the image is setuid or setgid, and downloaded binaries are checked
+against their published checksums at build time.
 
 ## Protocols
 
@@ -47,15 +48,23 @@ Docker:
 
 ```bash
 docker volume create bitlbee-data
-docker run -d --name bitlbee --user 1000:1000 \
+docker run -d --name bitlbee \
+  --cap-drop=ALL --cap-add=SETUID --cap-add=SETGID --cap-add=KILL \
+  --cap-add=CHOWN --cap-add=DAC_READ_SEARCH \
+  --security-opt no-new-privileges:true \
   -p 6697:6697 -p 6698:6698 \
   -v bitlbee-data:/var/lib/bitlbee \
   mbologna/bitlbee:latest
 ```
 
 Docker Compose: copy [`.env.example`](.env.example) to `.env`, adjust it, and
-run `docker compose up -d`. [`docker-compose.yml`](docker-compose.yml) starts
-the container unprivileged, with every capability dropped.
+run `docker compose up -d`. [`docker-compose.yml`](docker-compose.yml) uses the
+same capabilities.
+
+On a platform that refuses root containers (OpenShift, a `runAsNonRoot`
+policy), start it as uid 1000 (`--user 1000:1000`) with no capabilities: every
+service then runs as that user, without the isolation. A volume belongs to the
+mode it was created in.
 
 Kubernetes: `kubectl apply -k k8s/` creates the `bitlbee` namespace, a 1Gi
 PersistentVolumeClaim, the Deployment and a ClusterIP Service. Settings live in
@@ -75,11 +84,13 @@ Environment variables, all optional:
 | `MATRIX_REGISTRATION_TOKEN` | random, printed in the first log | Token for creating accounts on the built-in homeserver |
 | `TELEGRAM_API_ID`, `TELEGRAM_API_HASH` | unset | Turn the Telegram bridge on; it stays off without both |
 | `TZ` | `UTC` | Time zone |
-| `UID`, `GID`, `BITLBEE_PORT`, `MATRIX_PORT` | `1000`, `1000`, `6697`, `6698` | Compose only: user and host ports. Keep uid 1000 with the named volume, which belongs to it |
+| `BITLBEE_PORT`, `MATRIX_PORT` | `6697`, `6698` | Compose only: host ports |
 
-All state lives in `/var/lib/bitlbee`. On first start the container writes a
-self-signed certificate to `/var/lib/bitlbee/ssl/bitlbee.pem`; replace it
-with your own (certificate and key in one PEM file) and restart.
+All state lives in `/var/lib/bitlbee`, one directory per service. On first
+start the container writes a self-signed certificate to
+`/var/lib/bitlbee/ssl/bitlbee.pem`; replace it with your own (certificate and
+key in one PEM file, owned by the `stunnel` user, uid 1003, mode 0600) and
+restart.
 
 ## Using BitlBee (port 6697)
 
@@ -166,20 +177,6 @@ Once a bridge is linked, it invites you to a room per chat; accept with
 - Anyone who reaches port 6698 can log into any Matrix homeserver with valid
   credentials. Expose it only where you would expose BitlBee.
 
-## Upgrading
-
-**To 6.0.0: Telegram moved to port 6698.** Up to 5.x, Telegram was a BitlBee
-account through tdlib-purple, archived upstream in 2024. It is now a mautrix
-bridge. Delete the old account (`account list`, `account <id> del`, `save` in
-`&bitlbee`), then set up the bridge as above.
-
-**From 4.x: conduwuit became tuwunel.** The first start on an old volume
-copies the homeserver database to
-`/var/lib/bitlbee/conduwuit/db.conduwuit-0.4.6-backup`, then migrates it in
-place, keeping accounts, rooms and bridges. The migration is one-way: to go
-back, stop the container and restore the copy. Delete the copy once everything
-works. Paths keep the `conduwuit` name, as upstream recommends.
-
 ## Versioning
 
 The image has its own SemVer version, with BitlBee's as build metadata: tag
@@ -188,8 +185,6 @@ Releases follow the Conventional Commits: `feat` a minor, `fix` a patch, a
 breaking change a major. Dependency and CVE rebuilds ship as patches, and a new
 BitlBee version as a minor or major. See the
 [versioning standard](https://github.com/mbologna/.github/blob/main/VERSIONING.md).
-Releases first tagged `v3.6.0` to `v3.6.18` are now `v1.0.0+up3.6` to
-`v1.1.14+up3.6`.
 
 Component versions are image labels:
 

@@ -3,4 +3,4 @@
 # RELEASE_TMP must be writable; /opt/matrix2051 is root-owned.
 export RELEASE_DISTRIBUTION=none
 export RELEASE_TMP=/var/lib/bitlbee/matrix2051
-exec as-bitlbee /opt/matrix2051/bin/matrix2051 start
+exec run-as matrix2051 /opt/matrix2051/bin/matrix2051 start

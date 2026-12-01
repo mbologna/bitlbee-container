@@ -1,4 +1,2 @@
 #!/bin/sh
-# tuwunel (conduwuit's successor) keeps conduwuit's config file and data paths.
-exec as-bitlbee /usr/local/bin/tuwunel \
-  --config /var/lib/bitlbee/conduwuit/conduwuit.toml
+exec run-as tuwunel /usr/local/bin/tuwunel --config /var/lib/bitlbee/tuwunel/tuwunel.toml
