@@ -185,9 +185,6 @@ Releases follow the Conventional Commits: `feat` a minor, `fix` a patch, a
 breaking change a major. Dependency and CVE rebuilds ship as patches, and a new
 BitlBee version as a minor or major. See the
 [versioning standard](https://github.com/mbologna/.github/blob/main/VERSIONING.md).
-Releases first tagged `v3.6.0` to `v3.6.18` are now `v1.0.0+up3.6` to
-`v1.1.14+up3.6`. 6.0.0 changed the volume layout and doesn't read volumes from
-earlier releases.
 
 Component versions are image labels:
 
