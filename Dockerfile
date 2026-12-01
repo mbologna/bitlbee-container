@@ -25,7 +25,7 @@ ARG S6_OVERLAY_VERSION=3.2.3.0
 # Matrix homeserver. tuwunel is the successor of conduwuit (archived at 0.4.6) and
 # migrates a conduwuit database in place on first start (one-way).
 # renovate: datasource=github-releases depName=matrix-construct/tuwunel
-ARG TUWUNEL_VERSION=1.9.4
+ARG TUWUNEL_VERSION=2.1.0
 # Facebook Messenger and Instagram bridges (one release, two binaries)
 # renovate: datasource=github-releases depName=mautrix/meta
 ARG MAUTRIX_META_VERSION=0.2611.0
@@ -272,7 +272,7 @@ RUN case "${TARGETARCH}" in \
       arm64) TUWUNEL_ARCH="aarch64-v8" ;; \
       *) echo "Unsupported arch: ${TARGETARCH}"; exit 1 ;; \
     esac && \
-    tuwunel_asset="v${TUWUNEL_VERSION}-release-all-${TUWUNEL_ARCH}-linux-gnu-tuwunel.zst" && \
+    tuwunel_asset="v${TUWUNEL_VERSION}-release-default-${TUWUNEL_ARCH}-linux-gnu-tuwunel.zst" && \
     curl -fsSL --retry 3 -o "${tuwunel_asset}" \
       "https://github.com/matrix-construct/tuwunel/releases/download/v${TUWUNEL_VERSION}/${tuwunel_asset}" && \
     tuwunel_sha256=$(curl -fsSL --retry 3 -H "Accept: application/vnd.github+json" \
