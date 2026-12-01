@@ -30,7 +30,7 @@ services:
       interval: 30s
       timeout: 5s
       retries: 3
-      # Allow extra time for tuwunel + mautrix-meta first-run init
+      # Allow time for the first-run init (TLS key, bridge configs)
       start_period: 30s
 
     logging:
