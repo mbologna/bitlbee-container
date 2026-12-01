@@ -53,7 +53,7 @@ ARG PURPLE_GOOGLECHAT_VERSION=e268cb31cfe1ca1418eaa67030cb58a951365711
 # renovate: datasource=github-tags depName=kensanata/bitlbee-mastodon
 ARG BITLBEE_MASTODON_VERSION=v1.4.5
 # renovate: datasource=github-releases depName=hoehermann/purple-gowhatsapp
-ARG PURPLE_WHATSMEOW_VERSION=v1.27.0
+ARG PURPLE_WHATSMEOW_VERSION=v1.28.0
 
 ############################
 # build-base stage
