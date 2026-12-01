@@ -359,6 +359,9 @@ ENV DEBIAN_FRONTEND=noninteractive
 # s6-overlay clears the environment for services by default: keep it, so
 # they see TZ and the other variables the container was started with
 ENV S6_KEEP_ENV=1
+# The root filesystem may be mounted read-only (compose and k8s do): s6-overlay
+# then works in /run only, which must be a writable tmpfs
+ENV S6_READ_ONLY_ROOT=1
 
 # Install runtime dependencies with cache mount, after applying the
 # distribution's security fixes published since the base image was built

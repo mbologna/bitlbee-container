@@ -224,12 +224,15 @@ docker stop bitlbee-test && docker rm -v bitlbee-test
 
 echo "=== Locked-down run (mirrors docker-compose.yml and k8s/deployment.yaml) ==="
 # Root, with only the capabilities s6-overlay and the entrypoint need to run
-# each service as its own user, and no privilege gain. A service or setup
-# step needing one more capability fails here instead of at deploy time.
+# each service as its own user, no privilege gain, and a read-only root
+# filesystem. A service or setup step needing one more capability, or
+# writing outside the volume, /run and /tmp, fails here instead of at deploy
+# time.
 docker run -d --name bitlbee-test-locked \
   --cap-drop=ALL --cap-add=SETUID --cap-add=SETGID --cap-add=KILL \
   --cap-add=CHOWN --cap-add=DAC_READ_SEARCH \
   --security-opt no-new-privileges:true \
+  --read-only --tmpfs /run:exec --tmpfs /tmp \
   -e MATRIX_REGISTRATION_TOKEN=ci-test-token-locked \
   "$IMAGE"
 
@@ -239,6 +242,14 @@ timeout 10s docker exec bitlbee-test-locked nc -zv localhost 6697 || exit 1
 echo "IRC TLS port 6697 OK locked down"
 timeout 10s docker exec bitlbee-test-locked nc -zv localhost 6698 || exit 1
 echo "IRC TLS port 6698 OK locked down"
+if docker exec bitlbee-test-locked touch /usr/local/bin/bitlbee-test 2>/dev/null; then
+  echo "FAIL: the root filesystem is writable"; docker rm -f -v bitlbee-test-locked; exit 1
+fi
+echo "Root filesystem read-only"
+if docker logs bitlbee-test-locked 2>&1 | grep -qi 'read-only file system'; then
+  echo "FAIL: a service writes outside the volume, /run and /tmp"
+  docker logs bitlbee-test-locked; docker rm -f -v bitlbee-test-locked; exit 1
+fi
 docker exec bitlbee-test-locked matrix-register ci ci-pass >/dev/null \
   || { echo "FAIL: matrix-register locked down"; docker logs bitlbee-test-locked; docker rm -f -v bitlbee-test-locked; exit 1; }
 echo "matrix-register OK locked down"
