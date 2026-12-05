@@ -12,10 +12,12 @@
 
 # Components with no usable release tags are built from a branch, pinned to a
 # full commit SHA. An unpinned branch HEAD would reach the weekly release
-# unreviewed, and infra deploys this image. Renovate (git-refs) proposes the
-# branch's new HEAD as a digest update; the comment's currentValue names the
-# branch it follows. git-refs gives no commit dates, so no release-age gate
-# applies: these updates are reviewed by hand, in one weekly PR (renovate.json).
+# unvetted, and infra deploys this image. Renovate's custom.github-commits
+# datasource (renovate.json) lists the branch's commits with their committer
+# dates: version=1.0.<date> sorts them in time, so each new commit is held 7
+# days like any release before one weekly PR moves version and SHA together
+# and automerges on green CI. branch= documents the branch and must be the
+# repository's default branch, the one the datasource reads.
 # Not tracked by Renovate (no release since 3.6): the tarball is checked
 # against this SHA-256. Bump both together.
 ARG BITLBEE_VERSION=3.6
@@ -37,17 +39,17 @@ ARG MAUTRIX_SIGNAL_VERSION=0.2611.0
 ARG MAUTRIX_SLACK_VERSION=0.2611.0
 # matrix2051 (Matrix client exposed as an IRC server) has no release tags;
 # built from main, pinned as above
-# renovate: datasource=git-refs depName=progval/matrix2051 packageName=https://github.com/progval/matrix2051 currentValue=main
+# renovate: datasource=custom.github-commits depName=progval/matrix2051 branch=main version=1.0.20260811200138
 ARG MATRIX2051_VERSION=ef7f1ea7f6a036b0cb34f36fd41d4bdde5d71a7b
 
 # Plugin versions — tracked by Renovate where release tags are available.
 # EionRobb plugins (discord, teams, googlechat) only publish nightly-HASH tags, not semver,
 # so they are built from master, pinned to a commit SHA as above.
-# renovate: datasource=git-refs depName=EionRobb/purple-discord packageName=https://github.com/EionRobb/purple-discord currentValue=master
+# renovate: datasource=custom.github-commits depName=EionRobb/purple-discord branch=master version=1.0.20261125001143
 ARG PURPLE_DISCORD_VERSION=2b85bbfad5e915f60f2c4ca30c1e7d720762c148
-# renovate: datasource=git-refs depName=EionRobb/purple-teams packageName=https://github.com/EionRobb/purple-teams currentValue=master
+# renovate: datasource=custom.github-commits depName=EionRobb/purple-teams branch=master version=1.0.20261125062729
 ARG PURPLE_TEAMS_VERSION=867346535ffb98d82249bb7f0bc287472a09f286
-# renovate: datasource=git-refs depName=EionRobb/purple-googlechat packageName=https://github.com/EionRobb/purple-googlechat currentValue=master
+# renovate: datasource=custom.github-commits depName=EionRobb/purple-googlechat branch=master version=1.0.20261110015839
 ARG PURPLE_GOOGLECHAT_VERSION=e268cb31cfe1ca1418eaa67030cb58a951365711
 # renovate: datasource=github-tags depName=kensanata/bitlbee-mastodon
 ARG BITLBEE_MASTODON_VERSION=v1.4.5
