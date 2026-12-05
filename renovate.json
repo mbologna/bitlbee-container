@@ -5,7 +5,7 @@
   ],
   "packageRules": [
     {
-      "description": "Plugins pinned to a branch commit (custom.github-commits): each commit is held until it is 7 days old, so a bad or hostile push to an upstream branch has a week to be noticed and reverted before it reaches the image infra deploys; then one PR a week, opened on Saturday or Sunday like the preset's weekly groups, automerged once CI passes. Under git-refs a branch head had no date, so every update waited for a manual review (PR #208, 2026-12-05).",
+      "description": "Plugins pinned to a branch commit (custom.github-commits, from the shared preset, which also gives it the 7-day gate and automerge): each commit is held until it is 7 days old, so a bad or hostile push to an upstream branch has a week to be noticed and reverted before it reaches the image infra deploys; then one PR a week, opened on Saturday or Sunday like the preset's weekly groups, automerged once CI passes. Under git-refs a branch head had no date, so every update waited for a manual review (PR #208, 2026-12-05).",
       "matchDatasources": [
         "custom.github-commits"
       ],
@@ -32,14 +32,5 @@
         "#\\s*renovate:\\s*datasource=(?<datasource>custom\\.github-commits)\\s+depName=(?<depName>[^\\s]+)\\s+branch=[^\\s]+\\s+version=(?<currentValue>[^\\s]+)\\s*\\n(?:#[^\\n]*\\n)?ARG [A-Z0-9_]+=(?<currentDigest>[0-9a-f]{40})\\s"
       ]
     }
-  ],
-  "customDatasources": {
-    "github-commits": {
-      "description": "A GitHub repository's default branch, one release per commit, with the date git-refs lacks: version 1.0.<committer date as YYYYMMDDHHMMSS> (sorts in time order, every update a patch), releaseTimestamp the committer date (when the commit reached the branch), digest the commit. The age gate then holds each commit, and the update moves to the newest one old enough. The newest 100 commits, more than these plugins land in a gate's span. Same datasource as mbologna/dotfiles.",
-      "defaultRegistryUrlTemplate": "https://api.github.com/repos/{{packageName}}/commits?per_page=100",
-      "transformTemplates": [
-        "{\"releases\": [$.{\"version\": \"1.0.\" & $replace($substring(commit.committer.date, 0, 19), /[-T:]/, \"\"), \"releaseTimestamp\": commit.committer.date, \"digest\": sha}]}"
-      ]
-    }
-  }
+  ]
 }
