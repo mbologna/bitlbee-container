@@ -44,11 +44,11 @@ ARG MATRIX2051_VERSION=ef7f1ea7f6a036b0cb34f36fd41d4bdde5d71a7b
 # EionRobb plugins (discord, teams, googlechat) only publish nightly-HASH tags, not semver,
 # so they are built from master, pinned to a commit SHA as above.
 # renovate: datasource=git-refs depName=EionRobb/purple-discord packageName=https://github.com/EionRobb/purple-discord currentValue=master
-ARG PURPLE_DISCORD_VERSION=2b85bbfad5e915f60f2c4ca30c1e7d720762c148
+ARG PURPLE_DISCORD_VERSION=b1e606e4c187f5aa9d89fd7d70254289a4f7e511
 # renovate: datasource=git-refs depName=EionRobb/purple-teams packageName=https://github.com/EionRobb/purple-teams currentValue=master
 ARG PURPLE_TEAMS_VERSION=867346535ffb98d82249bb7f0bc287472a09f286
 # renovate: datasource=git-refs depName=EionRobb/purple-googlechat packageName=https://github.com/EionRobb/purple-googlechat currentValue=master
-ARG PURPLE_GOOGLECHAT_VERSION=e268cb31cfe1ca1418eaa67030cb58a951365711
+ARG PURPLE_GOOGLECHAT_VERSION=ed160654c8f3d57cc88d65fd62ae1fd1e8cda91a
 # renovate: datasource=github-tags depName=kensanata/bitlbee-mastodon
 ARG BITLBEE_MASTODON_VERSION=v1.4.5
 # renovate: datasource=github-releases depName=hoehermann/purple-gowhatsapp
