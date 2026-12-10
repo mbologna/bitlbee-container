@@ -19,6 +19,19 @@
         "dependencies",
         "automerge"
       ]
+    },
+    {
+      "description": "debian's own major updates (13-slim to 14-slim) come from the debian-release manager above, dated by Debian's release; the dockerfile manager keeps the digest updates (the tag's rebuilds, under the preset's floating-tag gate).",
+      "matchManagers": [
+        "dockerfile"
+      ],
+      "matchDepNames": [
+        "debian"
+      ],
+      "matchUpdateTypes": [
+        "major"
+      ],
+      "enabled": false
     }
   ],
   "customManagers": [
@@ -31,6 +44,21 @@
       "matchStrings": [
         "#\\s*renovate:\\s*datasource=(?<datasource>custom\\.github-commits)\\s+depName=(?<depName>[^\\s]+)\\s+branch=[^\\s]+\\s+version=(?<currentValue>[^\\s]+)\\s*\\n(?:#[^\\n]*\\n)?ARG [A-Z0-9_]+=(?<currentDigest>[0-9a-f]{40})\\s"
       ]
+    },
+    {
+      "customType": "regex",
+      "description": "The Debian major every stage starts from (FROM debian:<major>-slim@sha256:...), dated from endoflife.date: Docker Hub dates the floating 13-slim tag by its latest rebuild, every two or three weeks, so a 30-day gate on 14-slim would never pass there. The update rewrites both FROM lines to the new major without a digest; the dockerfile manager pins the new digest in its next run.",
+      "managerFilePatterns": [
+        "/(^|/)Dockerfile$/"
+      ],
+      "matchStrings": [
+        "FROM debian:(?<currentValue>\\d+)-slim@sha256:[0-9a-f]{64}"
+      ],
+      "depNameTemplate": "debian-release",
+      "packageNameTemplate": "debian",
+      "datasourceTemplate": "endoflife-date",
+      "extractVersionTemplate": "^(?<version>\\d+)",
+      "autoReplaceStringTemplate": "FROM debian:{{{newValue}}}-slim"
     }
   ]
 }
