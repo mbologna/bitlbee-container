@@ -72,7 +72,8 @@ ARG PURPLE_WHATSMEOW_VERSION=v1.28.0
 # Every stage starts from debian:13-slim, a version tag, not a codename or
 # stable-*: Renovate dates a version tag's builds (Docker Hub), so even a
 # digest update waits out its age gate, and Debian 14 arrives as a major
-# update to review instead of a silent switch. The packages the build stages
+# update, 30 days after Debian's release (endoflife.date, renovate.json),
+# instead of a silent switch. The packages the build stages
 # took from buildpack-deps (git, xz-utils, ...) are installed below.
 FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS build-base
 
