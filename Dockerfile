@@ -68,7 +68,13 @@ ARG PURPLE_WHATSMEOW_VERSION=v1.28.0
 #
 # Every stage builds for the platform it runs on: CI builds each arch on a
 # native runner; a local build for another arch runs under QEMU.
-FROM buildpack-deps:stable-scm@sha256:23479f0336f9f8dca3bc45bb0d5ad61c47993892cc31248455e08f43117fb682 AS build-base
+#
+# Every stage starts from debian:13-slim, a version tag, not a codename or
+# stable-*: Renovate dates a version tag's builds (Docker Hub), so even a
+# digest update waits out its age gate, and Debian 14 arrives as a major
+# update to review instead of a silent switch. The packages the build stages
+# took from buildpack-deps (git, xz-utils, ...) are installed below.
+FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS build-base
 
 ENV DEBIAN_FRONTEND=noninteractive
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
@@ -90,7 +96,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     libolm-dev libprotobuf-c-dev protobuf-c-compiler libqrencode-dev \
     libmarkdown2-dev libsqlite3-dev \
     # Utilities (jq reads the release digest the tuwunel download is checked against)
-    curl ca-certificates golang gettext zstd jq
+    curl ca-certificates golang gettext zstd jq \
+    # The s6-overlay tarballs are .tar.xz
+    xz-utils
 
 # Every download in the stages built on this one retries any failure, HTTP
 # errors included: GitHub's release downloads fail now and then with an HTTP
@@ -115,7 +123,7 @@ EOF
 # matrix2051-builder stage
 ############################
 # The release bundles ERTS and OTP's crypto NIF, which are arch-specific.
-FROM buildpack-deps:stable-scm@sha256:23479f0336f9f8dca3bc45bb0d5ad61c47993892cc31248455e08f43117fb682 AS matrix2051-builder
+FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0 AS matrix2051-builder
 
 ARG MATRIX2051_VERSION
 
@@ -128,7 +136,7 @@ WORKDIR /build
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt,sharing=locked \
     apt-get update && apt-get install -y --no-install-recommends \
-      elixir erlang-nox erlang-dev ca-certificates
+      elixir erlang-nox erlang-dev ca-certificates git
 
 RUN git init -q matrix2051 && \
     git -C matrix2051 fetch -q --depth=1 \
@@ -354,7 +362,7 @@ RUN rm -rf /rootfs/usr/local/lib/pkgconfig /rootfs/usr/local/include \
 ############################
 # Runtime stage
 ############################
-FROM debian:stable-slim@sha256:a64d9dbf633e2a2503afac76be521dc25d9b5765150b30d31a3914d4ae969cab
+FROM debian:13-slim@sha256:8aa5a7bf5a1955bddbe7d74fcdd0b91ab30e74362a8b73af672b0481b35b44a0
 
 SHELL ["/bin/bash", "-o", "pipefail", "-c"]
 ENV DEBIAN_FRONTEND=noninteractive
