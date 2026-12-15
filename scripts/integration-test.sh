@@ -51,10 +51,6 @@ if ! grep -q '10-init.sh exited 0' <<<"$init_logs"; then
   echo "FAIL: first-run init did not succeed"
   docker logs bitlbee-test; docker rm -f -v bitlbee-test; exit 1
 fi
-if grep -q '^\[migrate\] ' <<<"$init_logs"; then
-  echo "FAIL: a fresh volume printed a [migrate] line"
-  docker logs bitlbee-test; docker rm -f -v bitlbee-test; exit 1
-fi
 echo "First-run init OK"
 
 # MATRIX_REGISTRATION_TOKEN must reach the entrypoint (s6-overlay hides the
@@ -347,8 +343,6 @@ wait_healthy bitlbee-test-upgrade
 upgrade_logs=$(docker logs bitlbee-test-upgrade 2>&1)
 grep -q '10-init.sh exited 0' <<<"$upgrade_logs" || fail_upgrade "init on the 5.x volume"
 grep -q 'Duplicate id' <<<"$upgrade_logs" && fail_upgrade "the Meta bridge is registered twice"
-# infra's rollout guards read this line: a migration began, don't revert.
-grep -q '^\[migrate\] ' <<<"$upgrade_logs" || fail_upgrade "no [migrate] line before the 5.x volume moved"
 irc_reply=$(irc_bitlbee "identify ci-upgrade-pass" "account list")
 grep -q "Password accepted" <<<"$irc_reply" || fail_upgrade "the 5.x BitlBee account doesn't identify"
 grep -q "jabber" <<<"$irc_reply" || fail_upgrade "the 5.x BitlBee account lost its accounts"

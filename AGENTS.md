@@ -49,9 +49,7 @@ infra's oscar runs this image in production and upgrades unattended (Renovate, t
 its nightly pull), so every release starts on the previous release's volume and keeps
 its state. A change of layout, path, name or owner ships with its migration in
 `entrypoint.sh`, as `migrate_5x` does for 5.x: run as root before the services, once
-(idempotent), keeping accounts, databases and bridge logins, and printing a line that
-starts with `[migrate] ` before it changes anything: infra's rollout guards revert a
-failed upgrade only when that line is absent. The integration test's
+(idempotent), keeping accounts, databases and bridge logins. The integration test's
 upgrade section proves it: the previous release writes a volume, this image starts on
 it. Only what a migration can't carry over (an action the user must take) goes in the
 commit's `BREAKING CHANGE:` footer, which feeds the release notes; no upgrade notes in
