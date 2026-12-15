@@ -272,3 +272,100 @@ timeout 10s docker exec bitlbee-test-user nc -zv localhost 6698 || exit 1
 echo "IRC TLS port 6698 OK as uid 1000"
 
 docker stop bitlbee-test-user && docker rm -v bitlbee-test-user
+
+echo "=== Upgrade from 5.x ==="
+# A release must start on the previous release's volume (AGENTS.md,
+# Compatibility): infra's oscar runs this image and upgrades unattended. 5.x
+# kept everything in the volume root as uid 1000 and registered the Meta bridge
+# in the homeserver's database; entrypoint.sh's migrate_5x moves it. Its state
+# here: a BitlBee account with an account in it, a Matrix user, the bridge.
+PREVIOUS_IMAGE="${PREVIOUS_IMAGE:-mbologna/bitlbee:5.1.7}"
+docker image inspect "$PREVIOUS_IMAGE" >/dev/null 2>&1 || docker pull "$PREVIOUS_IMAGE"
+
+# irc_bitlbee LINE...: send each LINE to &bitlbee on 6697, print the replies.
+irc_bitlbee() {
+  python3 - "$@" <<'PYEOF3'
+import socket, ssl, sys, time
+ctx = ssl.create_default_context()
+ctx.check_hostname = False
+ctx.verify_mode = ssl.CERT_NONE
+buf = b""
+with socket.create_connection(("localhost", 6697), timeout=15) as sock:
+    with ctx.wrap_socket(sock) as s:
+        s.sendall(b"NICK ci-upgrade\r\nUSER ci-upgrade 0 * :CI\r\n")
+        time.sleep(3)
+        for line in sys.argv[1:]:
+            s.sendall(f"PRIVMSG &bitlbee :{line}\r\n".encode())
+            time.sleep(3)
+        s.settimeout(2)
+        try:
+            while True:
+                chunk = s.recv(4096)
+                if not chunk:
+                    break
+                buf += chunk
+        except socket.timeout:
+            pass
+print(buf.decode("utf-8", errors="replace"))
+PYEOF3
+}
+
+fail_upgrade() {
+  echo "FAIL: $1"
+  docker logs bitlbee-test-upgrade 2>&1 | tail -50
+  docker rm -f -v bitlbee-test-upgrade >/dev/null 2>&1 || true
+  docker volume rm -f bitlbee-upgrade >/dev/null 2>&1 || true
+  exit 1
+}
+
+docker volume create bitlbee-upgrade >/dev/null
+# 5.x's capabilities, as infra ran it.
+docker run -d --name bitlbee-test-5x \
+  --cap-drop=ALL --cap-add=SETUID --cap-add=SETGID --cap-add=KILL \
+  -p 6697:6697 -e MATRIX_REGISTRATION_TOKEN=ci-upgrade-token \
+  -v bitlbee-upgrade:/var/lib/bitlbee \
+  "$PREVIOUS_IMAGE"
+wait_healthy bitlbee-test-5x
+irc_bitlbee "register ci-upgrade-pass" "account add jabber ci@example.org pw" "save" |
+  grep -q "Configuration saved" || { docker logs bitlbee-test-5x; exit 1; }
+docker exec bitlbee-test-5x matrix-register ci ci-pass >/dev/null
+docker stop bitlbee-test-5x && docker rm bitlbee-test-5x
+echo "5.x volume ready"
+
+docker run -d --name bitlbee-test-upgrade \
+  --cap-drop=ALL --cap-add=SETUID --cap-add=SETGID --cap-add=KILL \
+  --cap-add=CHOWN --cap-add=DAC_READ_SEARCH \
+  --security-opt no-new-privileges:true \
+  --read-only --tmpfs /run:exec --tmpfs /tmp \
+  -p 6697:6697 -v bitlbee-upgrade:/var/lib/bitlbee \
+  "$IMAGE"
+wait_healthy bitlbee-test-upgrade
+upgrade_logs=$(docker logs bitlbee-test-upgrade 2>&1)
+grep -q '10-init.sh exited 0' <<<"$upgrade_logs" || fail_upgrade "init on the 5.x volume"
+grep -q 'Duplicate id' <<<"$upgrade_logs" && fail_upgrade "the Meta bridge is registered twice"
+irc_reply=$(irc_bitlbee "identify ci-upgrade-pass" "account list")
+grep -q "Password accepted" <<<"$irc_reply" || fail_upgrade "the 5.x BitlBee account doesn't identify"
+grep -q "jabber" <<<"$irc_reply" || fail_upgrade "the 5.x BitlBee account lost its accounts"
+docker exec bitlbee-test-upgrade grep -q 'registration_token = "ci-upgrade-token"' \
+  /var/lib/bitlbee/tuwunel/tuwunel.toml || fail_upgrade "the registration token didn't carry over"
+# shellcheck disable=SC2016  # expanded in the container
+docker exec bitlbee-test-upgrade sh -c '
+  curl -sf -XPOST http://127.0.0.1:6167/_matrix/client/v3/login \
+    -H "Content-Type: application/json" \
+    -d "{\"type\":\"m.login.password\",\"identifier\":{\"type\":\"m.id.user\",\"user\":\"ci\"},\"password\":\"ci-pass\"}"' |
+  grep -q '"user_id":"@ci:localhost"' || fail_upgrade "the 5.x Matrix user can't log in"
+for i in {1..30}; do
+  # shellcheck disable=SC2016  # expanded in the container
+  docker exec bitlbee-test-upgrade sh -c '
+    t=$(sed -n "s/^as_token: //p" /var/lib/bitlbee/mautrix-meta/registration.yaml)
+    curl -sf -H "Authorization: Bearer $t" http://127.0.0.1:6167/_matrix/client/v3/account/whoami' |
+    grep -q '"user_id":"@facebookbot:localhost"' && break
+  [ "$i" = 30 ] && fail_upgrade "the homeserver doesn't know the 5.x Meta bridge"
+  sleep 2
+done
+docker exec bitlbee-test-upgrade ps -eo args | grep -q "^/usr/local/bin/mautrix-meta " ||
+  fail_upgrade "the Meta bridge isn't running"
+echo "Upgrade from 5.x OK: BitlBee account, Matrix user, token and Meta bridge kept"
+
+docker stop bitlbee-test-upgrade && docker rm -v bitlbee-test-upgrade
+docker volume rm bitlbee-upgrade >/dev/null
