@@ -61,6 +61,91 @@ if [ "${ROOT}" = 1 ]; then
 fi
 [ -d "${APPSERVICE_DIR}" ] || mkdir -m 755 "${APPSERVICE_DIR}"
 
+# give USER PATH...: PATH, recursively, belongs to USER. Started as another
+# user, everything already belongs to that user.
+give() {
+    local user="$1"
+    shift
+    if [ "${ROOT}" = 1 ]; then chown -R "${user}:${user}" "$@"; fi
+}
+
+# A 5.x volume keeps everything in the volume root, owned by uid 1000:
+# BitlBee's account files and purple/, conduwuit/ (the homeserver's database
+# and config), mautrix-meta/, matrix2051/, ssl/ and stunnel.conf. Move it into
+# the per-service layout once, keeping BitlBee's accounts, the homeserver's
+# users and registration token, and the Meta bridge's logins (its port,
+# appservice and namespace are unchanged). Root has no DAC_OVERRIDE, so each
+# piece becomes root's before it moves, then its service's.
+migrate_5x() {
+    local d="${BITLBEE_DATA}" token=""
+    if [ ! -d "${d}/conduwuit" ] && [ ! -d "${d}/purple" ] &&
+        ! compgen -G "${d}/*.xml" > /dev/null; then
+        return 0
+    fi
+    echo "[init] Moving a 5.x volume into the per-service layout..."
+
+    # BitlBee: its config directory (-d) is now bitlbee/, with purple/ inside.
+    local files=()
+    shopt -s nullglob
+    files=("${d}"/*.xml "${d}"/*.otr_fprints "${d}"/*.otr_keys)
+    shopt -u nullglob
+    [ -d "${d}/bitlbee" ] || mkdir -m 700 "${d}/bitlbee"
+    give root "${d}/bitlbee"
+    if [ "${#files[@]}" -gt 0 ]; then
+        give root "${files[@]}"
+        mv -n -- "${files[@]}" "${d}/bitlbee/"
+    fi
+    if [ -d "${d}/purple" ] && [ ! -e "${d}/bitlbee/purple" ]; then
+        give root "${d}/purple"
+        mv "${d}/purple" "${d}/bitlbee/purple"
+    fi
+    give bitlbee "${d}/bitlbee"
+    # GStreamer's registry cache, rebuilt on demand.
+    if [ -d "${d}/.cache" ]; then
+        give root "${d}/.cache"
+        rm -rf "${d}/.cache"
+    fi
+
+    # The homeserver: its database moves and its registration token carries
+    # over into the tuwunel.toml written below. The rest of conduwuit/ (the
+    # old config, the 0.4.6 backup, the admin password 5.x registered the
+    # bridge with) is kept as conduwuit-5.x/ for the owner to delete.
+    if [ -d "${d}/conduwuit" ]; then
+        give root "${d}/conduwuit"
+        token=$(sed -n 's/^registration_token = "\(.*\)"$/\1/p' "${d}/conduwuit/conduwuit.toml" 2>/dev/null || true)
+        if [ -n "${token}" ] && [ -z "${MATRIX_REGISTRATION_TOKEN:-}" ]; then
+            export MATRIX_REGISTRATION_TOKEN="${token}"
+        fi
+        if [ -d "${d}/conduwuit/db" ] && [ ! -e "${TUWUNEL_DIR}/db" ]; then
+            [ -d "${TUWUNEL_DIR}" ] || mkdir -m 700 "${TUWUNEL_DIR}"
+            give root "${TUWUNEL_DIR}"
+            mv "${d}/conduwuit/db" "${TUWUNEL_DIR}/db"
+            give tuwunel "${TUWUNEL_DIR}"
+        fi
+        mv -T "${d}/conduwuit" "${d}/conduwuit-5.x"
+        chmod 700 "${d}/conduwuit-5.x"
+    fi
+
+    # The Meta bridge, matrix2051 and stunnel keep their directories. 5.x
+    # registered the bridge in the homeserver's database (as facebook-bridge),
+    # which tuwunel still loads: the same registration in appservices/ too
+    # would be a duplicate id, and tuwunel would stop serving every bridge.
+    # registration.in-database tells setup_bridge to leave it out.
+    if [ -d "${d}/mautrix-meta" ]; then
+        give root "${d}/mautrix-meta"
+        if [ -f "${d}/mautrix-meta/registration.yaml" ]; then
+            touch "${d}/mautrix-meta/registration.in-database"
+        fi
+        give mautrix-meta "${d}/mautrix-meta"
+    fi
+    if [ -d "${d}/matrix2051" ]; then give matrix2051 "${d}/matrix2051"; fi
+    if [ -d "${SSL_DIR}" ]; then give stunnel "${SSL_DIR}"; fi
+    # Written again below, as root.
+    rm -f "${d}/stunnel.conf"
+    echo "[init] 5.x volume moved"
+}
+migrate_5x
+
 own bitlbee "${BITLBEE_DATA}/bitlbee"
 own tuwunel "${TUWUNEL_DIR}"
 own matrix2051 "${BITLBEE_DATA}/matrix2051"
@@ -175,6 +260,12 @@ EOF
         } | write_as "${binary}" "${dir}/config.yaml"
         run-as "${binary}" "/usr/local/bin/${binary}" \
             -c "${dir}/config.yaml" -g -r "${dir}/registration.yaml" > /dev/null
+    fi
+    # A bridge a 5.x volume brought along is registered in the homeserver's
+    # database (migrate_5x).
+    if [ -e "${dir}/registration.in-database" ]; then
+        rm -f "${APPSERVICE_DIR}/${network}.yaml"
+        return 0
     fi
     if [ "${ROOT}" = 1 ]; then
         install -m 0640 -o root -g tuwunel "${dir}/registration.yaml" "${APPSERVICE_DIR}/${network}.yaml"
