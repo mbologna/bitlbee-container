@@ -53,6 +53,17 @@ own() {
 # shellcheck disable=SC2016  # $1 is the inner shell's argument
 write_as() { run-as "$1" sh -c 'cat > "$1"' sh "$2"; }
 
+# A 5.x volume, moved by migrate_5x below? The "[migrate] " line comes before
+# the first change to the data, the volume root's owner just below: infra's
+# rollout guards revert a failed upgrade only when they don't see it, since
+# 5.x can't run on a volume this release has changed.
+LEGACY_5X=0
+if [ -d "${BITLBEE_DATA}/conduwuit" ] || [ -d "${BITLBEE_DATA}/purple" ] ||
+    compgen -G "${BITLBEE_DATA}/*.xml" > /dev/null; then
+    LEGACY_5X=1
+    echo "[migrate] Moving a 5.x volume into the per-service layout..."
+fi
+
 # The volume root belongs to root, so no service can rename or replace
 # another's directory. The image gives it to uid 1000 for a non-root start.
 if [ "${ROOT}" = 1 ]; then
@@ -78,11 +89,7 @@ give() {
 # piece becomes root's before it moves, then its service's.
 migrate_5x() {
     local d="${BITLBEE_DATA}" token=""
-    if [ ! -d "${d}/conduwuit" ] && [ ! -d "${d}/purple" ] &&
-        ! compgen -G "${d}/*.xml" > /dev/null; then
-        return 0
-    fi
-    echo "[init] Moving a 5.x volume into the per-service layout..."
+    [ "${LEGACY_5X}" = 1 ] || return 0
 
     # BitlBee: its config directory (-d) is now bitlbee/, with purple/ inside.
     local files=()
@@ -142,7 +149,7 @@ migrate_5x() {
     if [ -d "${SSL_DIR}" ]; then give stunnel "${SSL_DIR}"; fi
     # Written again below, as root.
     rm -f "${d}/stunnel.conf"
-    echo "[init] 5.x volume moved"
+    echo "[migrate] 5.x volume moved"
 }
 migrate_5x
 
