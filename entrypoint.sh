@@ -320,9 +320,13 @@ fi
 
 # Always (re-)write stunnel.conf so the path is correct even after volume moves.
 # 6697 → BitlBee, 6698 → matrix2051 (Matrix as an IRC network); both share the cert.
+# debug = 4 logs warnings and errors only: stunnel's default (notice) logs four
+# lines per connection, which a health check every few minutes turns into a
+# steady stream in the host's journal.
 cat > "${BITLBEE_DATA}/stunnel.conf" <<EOF
 foreground = yes
 syslog = no
+debug = 4
 
 [bitlbee-tls]
 accept = 6697
