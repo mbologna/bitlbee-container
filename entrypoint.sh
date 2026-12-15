@@ -53,10 +53,8 @@ own() {
 # shellcheck disable=SC2016  # $1 is the inner shell's argument
 write_as() { run-as "$1" sh -c 'cat > "$1"' sh "$2"; }
 
-# A 5.x volume, moved by migrate_5x below? The "[migrate] " line comes before
-# the first change to the data, the volume root's owner just below: infra's
-# rollout guards revert a failed upgrade only when they don't see it, since
-# 5.x can't run on a volume this release has changed.
+# A 5.x volume, moved by migrate_5x below? Told before the first change to
+# the data, the volume root's owner just below.
 LEGACY_5X=0
 if [ -d "${BITLBEE_DATA}/conduwuit" ] || [ -d "${BITLBEE_DATA}/purple" ] ||
     compgen -G "${BITLBEE_DATA}/*.xml" > /dev/null; then
