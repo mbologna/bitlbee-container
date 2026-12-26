@@ -26,7 +26,7 @@ ARG BITLBEE_SHA256=9f15de46f29b46bf1e39fc50bdf4515e71b17f551f3955094c5da792d9621
 ARG S6_OVERLAY_VERSION=3.2.3.0
 # Matrix homeserver
 # renovate: datasource=github-releases depName=matrix-construct/tuwunel
-ARG TUWUNEL_VERSION=2.1.0
+ARG TUWUNEL_VERSION=2.1.1
 # Facebook Messenger and Instagram bridges (one release, two binaries)
 # renovate: datasource=github-releases depName=mautrix/meta
 ARG MAUTRIX_META_VERSION=0.2611.0
