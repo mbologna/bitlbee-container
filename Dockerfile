@@ -145,9 +145,14 @@ RUN git init -q matrix2051 && \
     git -C matrix2051 -c advice.detachedHead=false checkout -q FETCH_HEAD
 
 WORKDIR /build/matrix2051
-# Fix carried until it's upstream: on connect, also read state events from the
-# sync timeline, where spec-compliant servers such as tuwunel put a small room's
-# alias and members. git apply fails the build if upstream changes that code.
+# Fixes carried in this image (git apply fails the build if upstream changes
+# that code):
+# - backlog-timeline-state: on connect, also read state events from the sync
+#   timeline, where spec-compliant servers such as tuwunel put a small room's
+#   alias and members.
+# - temporary-connections: a closed client's connection supervisor is never
+#   restarted; restarting it on the dead socket made matrix2051 drop every
+#   other client.
 COPY patches/matrix2051-*.patch /build/patches/
 RUN git apply /build/patches/matrix2051-*.patch
 
