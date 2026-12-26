@@ -211,12 +211,32 @@ with socket.create_connection(("localhost", 6698), timeout=15) as sock:
             s, buf,
             lambda o: all(f"JOIN :#{n}-ci:localhost" in o and f"{n}bot" in o
                           for n in bridges), 60)
+        if not ok:
+            print(buf.decode("utf-8", errors="replace"))
+            print("FAIL: a bridge chat is not listed, or its bridge bot is not in it", file=sys.stderr)
+            sys.exit(1)
 
-output = buf.decode("utf-8", errors="replace")
-print(output)
-if not ok:
-    print("FAIL: a bridge chat is not listed, or its bridge bot is not in it", file=sys.stderr)
-    sys.exit(1)
+        # Another client connecting and leaving must not drop this one: a
+        # closed connection's supervisor used to be restarted on its dead
+        # socket until matrix2051's connection supervisor gave up and took
+        # every client down with it (a health check cut infra's TheLounge
+        # every 5 minutes).
+        for _ in range(3):
+            with socket.create_connection(("localhost", 6698), timeout=15) as other:
+                with ctx.wrap_socket(other) as o:
+                    o.sendall(b"CAP LS 302\r\n")
+                    lines_until(o, b"", lambda t: "CAP * LS" in t, 10)
+        time.sleep(8)
+        try:
+            s.sendall(b"PING :still-here\r\n")
+            buf, ok = lines_until(s, buf, lambda o: "still-here" in o, 15)
+        except OSError:
+            ok = False
+        if not ok:
+            print("FAIL: another client's disconnect dropped the matrix2051 connection", file=sys.stderr)
+            sys.exit(1)
+
+print(buf.decode("utf-8", errors="replace"))
 PYEOF2
 echo "Matrix over IRC/TLS check OK"
 
