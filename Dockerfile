@@ -47,8 +47,8 @@ ARG MATRIX2051_VERSION=ef7f1ea7f6a036b0cb34f36fd41d4bdde5d71a7b
 # so they are built from master, pinned to a commit SHA as above.
 # renovate: datasource=custom.github-commits depName=EionRobb/purple-discord branch=master version=1.0.20261204220543
 ARG PURPLE_DISCORD_VERSION=b1e606e4c187f5aa9d89fd7d70254289a4f7e511
-# renovate: datasource=custom.github-commits depName=EionRobb/purple-teams branch=master version=1.0.20261211211812
-ARG PURPLE_TEAMS_VERSION=9da6df9a58e4b2a633141916595eb4c0e4819718
+# renovate: datasource=custom.github-commits depName=EionRobb/purple-teams branch=master version=1.0.20261217031547
+ARG PURPLE_TEAMS_VERSION=840530fbcb7acac22a4120fac44229c91f969944
 # renovate: datasource=custom.github-commits depName=EionRobb/purple-googlechat branch=master version=1.0.20261204220119
 ARG PURPLE_GOOGLECHAT_VERSION=ed160654c8f3d57cc88d65fd62ae1fd1e8cda91a
 # renovate: datasource=github-tags depName=kensanata/bitlbee-mastodon
