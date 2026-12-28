@@ -152,7 +152,10 @@ WORKDIR /build/matrix2051
 #   alias and members.
 # - temporary-connections: a closed client's connection supervisor is never
 #   restarted; restarting it on the dead socket made matrix2051 drop every
-#   other client.
+#   other client (upstream: progval/matrix2051#100).
+# - device-id: a device-id=ID option in the GECOS logs in with that device_id,
+#   so the homeserver reuses one device instead of creating one per connection
+#   (upstream: progval/matrix2051#101).
 COPY patches/matrix2051-*.patch /build/patches/
 RUN git apply /build/patches/matrix2051-*.patch
 
