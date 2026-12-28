@@ -240,6 +240,60 @@ print(buf.decode("utf-8", errors="replace"))
 PYEOF2
 echo "Matrix over IRC/TLS check OK"
 
+# Two connections with the same device-id in the real name must reuse one
+# device: without it, every login creates a new one, and matrix.org refuses
+# logins once an account reaches its device limit.
+python3 - <<'PYEOF3'
+import base64, ssl, socket, time, sys
+
+ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+ctx.check_hostname = False
+ctx.verify_mode = ssl.CERT_NONE
+auth = base64.b64encode(b"\0ci:localhost\0ci-pass")
+for attempt in range(2):
+    with socket.create_connection(("localhost", 6698), timeout=15) as sock:
+        with ctx.wrap_socket(sock) as s:
+            s.sendall(b"CAP LS 302\r\nNICK ci\r\n"
+                      b"USER ci 0 * :homeserver-url=http://127.0.0.1:6167 device-id=CIDEVICE\r\n"
+                      b"CAP REQ :sasl\r\nAUTHENTICATE PLAIN\r\n")
+            buf = b""
+            deadline = time.time() + 30
+            sent = False
+            while time.time() < deadline and b" 903 " not in buf and b" 904 " not in buf:
+                s.settimeout(max(0.1, deadline - time.time()))
+                try:
+                    chunk = s.recv(4096)
+                except socket.timeout:
+                    break
+                if not chunk:
+                    break
+                buf += chunk
+                if not sent and b"AUTHENTICATE" in buf:
+                    s.sendall(b"AUTHENTICATE " + auth + b"\r\nCAP END\r\n")
+                    sent = True
+            if b" 903 " not in buf:
+                print(buf.decode("utf-8", errors="replace"))
+                print(f"FAIL: SASL login {attempt + 1} with a device-id failed", file=sys.stderr)
+                sys.exit(1)
+            s.sendall(b"QUIT :bye\r\n")
+    time.sleep(2)
+PYEOF3
+# shellcheck disable=SC2016  # expanded in the container
+devices=$(docker exec bitlbee-test sh -c '
+  t=$(curl -sf -XPOST http://127.0.0.1:6167/_matrix/client/v3/login \
+    -H "Content-Type: application/json" \
+    -d "{\"type\":\"m.login.password\",\"identifier\":{\"type\":\"m.id.user\",\"user\":\"ci\"},\"password\":\"ci-pass\",\"device_id\":\"CICHECK\"}" |
+    sed -n "s/.*\"access_token\":\"\([^\"]*\)\".*/\1/p")
+  curl -sf -H "Authorization: Bearer $t" http://127.0.0.1:6167/_matrix/client/v3/devices') ||
+  { echo "FAIL: couldn't list the ci user's Matrix devices"; exit 1; }
+cidevice=$({ grep -o '"device_id":"CIDEVICE"' <<<"$devices" || true; } | wc -l)
+if [ "$cidevice" -ne 1 ]; then
+  echo "$devices"
+  echo "FAIL: two logins with device-id=CIDEVICE left $cidevice CIDEVICE devices, want 1"
+  exit 1
+fi
+echo "matrix2051 device-id reuse check OK"
+
 docker stop bitlbee-test && docker rm -v bitlbee-test
 
 echo "=== Locked-down run (mirrors docker-compose.yml and k8s/deployment.yaml) ==="
