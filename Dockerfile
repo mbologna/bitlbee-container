@@ -39,8 +39,8 @@ ARG MAUTRIX_SIGNAL_VERSION=0.2611.0
 ARG MAUTRIX_SLACK_VERSION=0.2611.0
 # matrix2051 (Matrix client exposed as an IRC server) has no release tags;
 # built from main, pinned as above
-# renovate: datasource=custom.github-commits depName=progval/matrix2051 branch=main version=1.0.20261229114738
-ARG MATRIX2051_VERSION=cb9c6462d8b651bc0d132fa356761eeff7aadef1
+# renovate: datasource=custom.github-commits depName=progval/matrix2051 branch=main version=1.0.20261229134616
+ARG MATRIX2051_VERSION=20aa0182ce1fa6252129831a8a99fb7c874f6532
 
 # Plugin versions — tracked by Renovate where release tags are available.
 # EionRobb plugins (discord, teams, googlechat) only publish nightly-HASH tags, not semver,
@@ -145,11 +145,6 @@ RUN git init -q matrix2051 && \
     git -C matrix2051 -c advice.detachedHead=false checkout -q FETCH_HEAD
 
 WORKDIR /build/matrix2051
-# Fix carried until it's upstream: on connect, also read state events from the
-# sync timeline, where spec-compliant servers such as tuwunel put a small room's
-# alias and members. git apply fails the build if upstream changes that code.
-COPY patches/matrix2051-*.patch /build/patches/
-RUN git apply /build/patches/matrix2051-*.patch
 
 # Listen on 127.0.0.1 only (upstream binds every interface): stunnel is the
 # only way in, so plaintext IRC is never exposed, same as BitlBee. Guarded so
