@@ -128,12 +128,9 @@ password your Matrix password. In WeeChat:
 ```
 
 For an account on another homeserver, that is all: the homeserver is found
-through `.well-known`, and `/join #room:matrix.org` joins a room. Each
-connection logs in anew, so set a device ID in the real name
-(`/set irc.server.matrix.realname device-id=MATRIX2051` in WeeChat) to reuse one
-device: otherwise every reconnect adds one, and matrix.org refuses the login
-once the account reaches its device limit. Give each client that connects at
-the same time its own ID. A matrix.org
+through `.well-known`, and `/join #room:matrix.org` joins a room. matrix2051
+uses your IRC username as the Matrix device ID, so every reconnect reuses one
+device; give each client that connects at the same time its own username. A matrix.org
 account needs a password; one created with "Sign in with Google/GitHub" has
 none (check at [account.matrix.org](https://account.matrix.org/)).
 

@@ -39,8 +39,8 @@ ARG MAUTRIX_SIGNAL_VERSION=0.2611.0
 ARG MAUTRIX_SLACK_VERSION=0.2611.0
 # matrix2051 (Matrix client exposed as an IRC server) has no release tags;
 # built from main, pinned as above
-# renovate: datasource=custom.github-commits depName=progval/matrix2051 branch=main version=1.0.20260811200138
-ARG MATRIX2051_VERSION=ef7f1ea7f6a036b0cb34f36fd41d4bdde5d71a7b
+# renovate: datasource=custom.github-commits depName=progval/matrix2051 branch=main version=1.0.20261229114738
+ARG MATRIX2051_VERSION=cb9c6462d8b651bc0d132fa356761eeff7aadef1
 
 # Plugin versions — tracked by Renovate where release tags are available.
 # EionRobb plugins (discord, teams, googlechat) only publish nightly-HASH tags, not semver,
@@ -145,17 +145,9 @@ RUN git init -q matrix2051 && \
     git -C matrix2051 -c advice.detachedHead=false checkout -q FETCH_HEAD
 
 WORKDIR /build/matrix2051
-# Fixes carried in this image (git apply fails the build if upstream changes
-# that code):
-# - backlog-timeline-state: on connect, also read state events from the sync
-#   timeline, where spec-compliant servers such as tuwunel put a small room's
-#   alias and members.
-# - temporary-connections: a closed client's connection supervisor is never
-#   restarted; restarting it on the dead socket made matrix2051 drop every
-#   other client (upstream: progval/matrix2051#100).
-# - device-id: a device-id=ID option in the GECOS logs in with that device_id,
-#   so the homeserver reuses one device instead of creating one per connection
-#   (upstream: progval/matrix2051#101).
+# Fix carried until it's upstream: on connect, also read state events from the
+# sync timeline, where spec-compliant servers such as tuwunel put a small room's
+# alias and members. git apply fails the build if upstream changes that code.
 COPY patches/matrix2051-*.patch /build/patches/
 RUN git apply /build/patches/matrix2051-*.patch
 

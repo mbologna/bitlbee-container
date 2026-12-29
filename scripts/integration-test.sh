@@ -240,9 +240,10 @@ print(buf.decode("utf-8", errors="replace"))
 PYEOF2
 echo "Matrix over IRC/TLS check OK"
 
-# Two connections with the same device-id in the real name must reuse one
-# device: without it, every login creates a new one, and matrix.org refuses
-# logins once an account reaches its device limit.
+# matrix2051 uses the IRC username as the Matrix device ID: every login above
+# and the two below, all as username ci, must leave one device "ci". Without
+# it, every login creates a new one, and matrix.org refuses logins once an
+# account reaches its device limit.
 python3 - <<'PYEOF3'
 import base64, ssl, socket, time, sys
 
@@ -254,7 +255,7 @@ for attempt in range(2):
     with socket.create_connection(("localhost", 6698), timeout=15) as sock:
         with ctx.wrap_socket(sock) as s:
             s.sendall(b"CAP LS 302\r\nNICK ci\r\n"
-                      b"USER ci 0 * :homeserver-url=http://127.0.0.1:6167 device-id=CIDEVICE\r\n"
+                      b"USER ci 0 * :homeserver-url=http://127.0.0.1:6167\r\n"
                       b"CAP REQ :sasl\r\nAUTHENTICATE PLAIN\r\n")
             buf = b""
             deadline = time.time() + 30
@@ -273,7 +274,7 @@ for attempt in range(2):
                     sent = True
             if b" 903 " not in buf:
                 print(buf.decode("utf-8", errors="replace"))
-                print(f"FAIL: SASL login {attempt + 1} with a device-id failed", file=sys.stderr)
+                print(f"FAIL: SASL login {attempt + 1} as username ci failed", file=sys.stderr)
                 sys.exit(1)
             s.sendall(b"QUIT :bye\r\n")
     time.sleep(2)
@@ -286,13 +287,13 @@ devices=$(docker exec bitlbee-test sh -c '
     sed -n "s/.*\"access_token\":\"\([^\"]*\)\".*/\1/p")
   curl -sf -H "Authorization: Bearer $t" http://127.0.0.1:6167/_matrix/client/v3/devices') ||
   { echo "FAIL: couldn't list the ci user's Matrix devices"; exit 1; }
-cidevice=$({ grep -o '"device_id":"CIDEVICE"' <<<"$devices" || true; } | wc -l)
+cidevice=$({ grep -o '"device_id":"ci"' <<<"$devices" || true; } | wc -l)
 if [ "$cidevice" -ne 1 ]; then
   echo "$devices"
-  echo "FAIL: two logins with device-id=CIDEVICE left $cidevice CIDEVICE devices, want 1"
+  echo "FAIL: matrix2051's logins as username ci left $cidevice \"ci\" devices, want 1"
   exit 1
 fi
-echo "matrix2051 device-id reuse check OK"
+echo "matrix2051 device reuse check OK"
 
 docker stop bitlbee-test && docker rm -v bitlbee-test
 
