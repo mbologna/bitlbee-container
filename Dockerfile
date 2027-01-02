@@ -29,14 +29,14 @@ ARG S6_OVERLAY_VERSION=3.2.3.0
 ARG TUWUNEL_VERSION=2.1.1
 # Facebook Messenger and Instagram bridges (one release, two binaries)
 # renovate: datasource=github-releases depName=mautrix/meta
-ARG MAUTRIX_META_VERSION=0.2611.0
+ARG MAUTRIX_META_VERSION=0.2612.0
 # Telegram bridge (needs the user's own API keys, see README.md)
 # renovate: datasource=github-releases depName=mautrix/telegram
-ARG MAUTRIX_TELEGRAM_VERSION=0.2611.0
+ARG MAUTRIX_TELEGRAM_VERSION=0.2612.0
 # renovate: datasource=github-releases depName=mautrix/signal
-ARG MAUTRIX_SIGNAL_VERSION=0.2611.0
+ARG MAUTRIX_SIGNAL_VERSION=0.2612.0
 # renovate: datasource=github-releases depName=mautrix/slack
-ARG MAUTRIX_SLACK_VERSION=0.2611.0
+ARG MAUTRIX_SLACK_VERSION=0.2612.0
 # matrix2051 (Matrix client exposed as an IRC server) has no release tags;
 # built from main, pinned as above
 # renovate: datasource=custom.github-commits depName=progval/matrix2051 branch=main version=1.0.20261229134616
