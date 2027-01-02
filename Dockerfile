@@ -45,10 +45,10 @@ ARG MATRIX2051_VERSION=20aa0182ce1fa6252129831a8a99fb7c874f6532
 # Plugin versions — tracked by Renovate where release tags are available.
 # EionRobb plugins (discord, teams, googlechat) only publish nightly-HASH tags, not semver,
 # so they are built from master, pinned to a commit SHA as above.
-# renovate: datasource=custom.github-commits depName=EionRobb/purple-discord branch=master version=1.0.20261204220543
-ARG PURPLE_DISCORD_VERSION=b1e606e4c187f5aa9d89fd7d70254289a4f7e511
-# renovate: datasource=custom.github-commits depName=EionRobb/purple-teams branch=master version=1.0.20261217031547
-ARG PURPLE_TEAMS_VERSION=840530fbcb7acac22a4120fac44229c91f969944
+# renovate: datasource=custom.github-commits depName=EionRobb/purple-discord branch=master version=1.0.20261224033934
+ARG PURPLE_DISCORD_VERSION=aac56b94f5cf57fddb1dce463d4c38b649a9ff03
+# renovate: datasource=custom.github-commits depName=EionRobb/purple-teams branch=master version=1.0.20261221095915
+ARG PURPLE_TEAMS_VERSION=3b46a1722fe1c91a0258668130c81dfdaf2a8247
 # renovate: datasource=custom.github-commits depName=EionRobb/purple-googlechat branch=master version=1.0.20261204220119
 ARG PURPLE_GOOGLECHAT_VERSION=ed160654c8f3d57cc88d65fd62ae1fd1e8cda91a
 # renovate: datasource=github-tags depName=kensanata/bitlbee-mastodon
