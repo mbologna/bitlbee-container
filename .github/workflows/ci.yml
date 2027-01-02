@@ -28,7 +28,7 @@ jobs:
       id-token: write
       attestations: write
       security-events: write
-    uses: mbologna/.github/.github/workflows/docker-ci.yml@146631c28013cd89b04d51919418acdf172473f2 # main
+    uses: mbologna/.github/.github/workflows/docker-ci.yml@1f0cbb86c3b54b4e6cc4edf8ccbc5633546f713e # main
     with:
       image_name: bitlbee
       # One of the two images also on Docker Hub (with saltstack-container):
@@ -74,7 +74,7 @@ jobs:
     permissions:
       contents: write
       actions: write
-    uses: mbologna/.github/.github/workflows/auto-release.yml@146631c28013cd89b04d51919418acdf172473f2 # main
+    uses: mbologna/.github/.github/workflows/auto-release.yml@1f0cbb86c3b54b4e6cc4edf8ccbc5633546f713e # main
     with:
       strategy: conventional
       image: ghcr.io/mbologna/bitlbee
